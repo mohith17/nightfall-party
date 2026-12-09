@@ -1,0 +1,157 @@
+import {
+  GamePhaseSnapshot,
+  IGameEngine,
+  MafiaAction,
+  MafiaClientView,
+  MafiaPhase,
+} from '@nightfall/shared';
+import { InternalMafiaState, SYSTEM_PHASE_MS } from './mafiaState.js';
+import { dealMafiaRoles } from './roleDealer.js';
+import { buildMafiaVoiceMatrix } from './voiceMatrixBuilder.js';
+import {
+  evaluateWinner,
+  resolveDayVotePhase,
+  resolveNightPhase,
+} from './nightAndVoteResolver.js';
+
+export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction> {
+  readonly gameId = 'mafia';
+  readonly minPlayers = 4;
+  readonly maxPlayers = 15;
+
+  async initGame(playerIds: string[], conductorId: string | null): Promise<InternalMafiaState> {
+    return {
+      round: 1,
+      phase: 'ROLE_REVEAL',
+      phaseEndsAt: this.nextDeadline('ROLE_REVEAL', conductorId),
+      conductorId,
+      participants: dealMafiaRoles(playerIds),
+      mafiaVotes: {},
+      doctorTarget: null,
+      detectiveTarget: null,
+      detectiveReports: {},
+      dayVotes: {},
+      morningHeadline: null,
+      winner: null,
+      conductorChannel: 'ALL',
+    };
+  }
+
+  async handleAction(
+    state: InternalMafiaState,
+    playerId: string,
+    action: MafiaAction
+  ): Promise<InternalMafiaState> {
+    if (action.type === 'CONDUCTOR_WHISPER' && playerId === state.conductorId) {
+      state.conductorChannel = action.channel;
+      return state;
+    }
+
+    const actor = state.participants[playerId];
+    if (!actor || !actor.isAlive) return state;
+
+    if (action.type === 'NIGHT_TARGET') {
+      if (state.phase === 'NIGHT_MAFIA' && actor.role === 'MAFIA') {
+        state.mafiaVotes[playerId] = action.targetId;
+      } else if (state.phase === 'NIGHT_DOCTOR' && actor.role === 'DOCTOR') {
+        state.doctorTarget = action.targetId;
+      } else if (state.phase === 'NIGHT_DETECTIVE' && actor.role === 'DETECTIVE') {
+        state.detectiveTarget = action.targetId;
+      }
+    }
+
+    if (action.type === 'DAY_VOTE' && state.phase === 'DAY_VOTING') {
+      state.dayVotes[playerId] = action.targetId;
+    }
+
+    return state;
+  }
+
+  async onTimerExpire(state: InternalMafiaState): Promise<InternalMafiaState> {
+    const order: MafiaPhase[] = [
+      'ROLE_REVEAL',
+      'NIGHT_MAFIA',
+      'NIGHT_DOCTOR',
+      'NIGHT_DETECTIVE',
+      'MORNING_REVEAL',
+      'DAY_DEBATE',
+      'DAY_VOTING',
+    ];
+
+    if (state.phase === 'NIGHT_DETECTIVE') resolveNightPhase(state);
+    if (state.phase === 'DAY_VOTING') resolveDayVotePhase(state);
+
+    const winner = evaluateWinner(state);
+    if (winner) {
+      state.winner = winner;
+      state.phase = 'GAME_OVER';
+      state.phaseEndsAt = null;
+      return state;
+    }
+
+    const nextIdx = (order.indexOf(state.phase) + 1) % order.length;
+    const nextPhase = nextIdx === 0 ? 'NIGHT_MAFIA' : order[nextIdx];
+    if (nextPhase === 'NIGHT_MAFIA' && state.phase === 'DAY_VOTING') state.round += 1;
+
+    state.phase = nextPhase;
+    state.conductorChannel = nextPhase === 'NIGHT_MAFIA' ? 'MAFIA' : 'ALL';
+    state.phaseEndsAt = this.nextDeadline(nextPhase, state.conductorId);
+    return state;
+  }
+
+  getPhaseSnapshot(state: InternalMafiaState): GamePhaseSnapshot {
+    return {
+      phaseName: state.phase,
+      endsAt: state.phaseEndsAt,
+      conductorMode: state.conductorId ? 'HUMAN' : 'SYSTEM',
+      voiceMatrix: buildMafiaVoiceMatrix(state),
+      audioCue: `CUE_${state.phase}`,
+    };
+  }
+
+  sanitizeForPlayer(state: InternalMafiaState, viewerId: string): MafiaClientView {
+    const viewer = state.participants[viewerId];
+    const isConductor = viewerId === state.conductorId;
+    const revealAll = isConductor || state.phase === 'GAME_OVER';
+
+    const voteCounts: Record<string, number> = {};
+    Object.values(state.dayVotes).forEach((t) => {
+      if (t) voteCounts[t] = (voteCounts[t] ?? 0) + 1;
+    });
+
+    return {
+      phase: state.phase,
+      round: state.round,
+      myRole: isConductor ? 'CONDUCTOR' : (viewer?.role ?? 'CIVILIAN'),
+      isAlive: isConductor ? true : (viewer?.isAlive ?? false),
+      players: Object.values(state.participants).map((p) => {
+        const canSeeRole =
+          revealAll || p.id === viewerId || (viewer?.role === 'MAFIA' && p.role === 'MAFIA');
+        return {
+          id: p.id,
+          isAlive: p.isAlive,
+          role: canSeeRole ? p.role : 'UNKNOWN',
+          votesReceived: voteCounts[p.id] ?? 0,
+        };
+      }),
+      selectedTargetId:
+        state.phase === 'NIGHT_MAFIA'
+          ? (state.mafiaVotes[viewerId] ?? null)
+          : state.phase === 'NIGHT_DOCTOR' && viewer?.role === 'DOCTOR'
+            ? state.doctorTarget
+            : state.phase === 'NIGHT_DETECTIVE' && viewer?.role === 'DETECTIVE'
+              ? state.detectiveTarget
+              : (state.dayVotes[viewerId] ?? null),
+      detectiveReport: state.detectiveReports[viewerId] ?? null,
+      morningHeadline: state.morningHeadline,
+      winner: state.winner,
+      conductorChannel: state.conductorChannel,
+    };
+  }
+
+  private nextDeadline(phase: MafiaPhase, conductorId: string | null): number | null {
+    if (conductorId) return null; // Human Conductor advances phases manually
+    const duration = SYSTEM_PHASE_MS[phase];
+    return duration ? Date.now() + duration : null;
+  }
+}

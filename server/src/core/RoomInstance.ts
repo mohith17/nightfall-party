@@ -1,10 +1,12 @@
 import { Server } from 'socket.io';
 import {
   ClientToServerEvents,
+  ConductorMode,
   IGameEngine,
   Player,
   RoomState,
   ServerToClientEvents,
+  ThemeId,
 } from '@nightfall/shared';
 import { AsyncRoomQueue } from './AsyncRoomQueue.js';
 
@@ -40,19 +42,46 @@ export class RoomInstance {
     });
   }
 
+  async updateSettings(
+    requesterId: string,
+    settings: { conductorMode?: ConductorMode; theme?: ThemeId }
+  ): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (!this.state.players.some((p) => p.id === requesterId && p.isHost)) return;
+      if (settings.theme) this.state.theme = settings.theme;
+      if (settings.conductorMode) {
+        this.state.conductorMode = settings.conductorMode;
+        if (settings.conductorMode === 'SYSTEM') {
+          this.state.players.forEach((p) => (p.isConductor = false));
+        }
+      }
+      this.broadcastSync();
+    });
+  }
+
+  async claimConductor(requesterId: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.state.status !== 'LOBBY' || this.state.conductorMode !== 'HUMAN') return;
+      this.state.players.forEach((p) => (p.isConductor = p.id === requesterId));
+      this.broadcastSync();
+    });
+  }
+
   async startGame(requesterId: string): Promise<void> {
     return this.queue.enqueue(async () => {
       const host = this.state.players.find((p) => p.id === requesterId && p.isHost);
       if (!host) throw new Error('Only the host can start the game');
 
       const conductor = this.state.players.find((p) => p.isConductor);
+      if (this.state.conductorMode === 'HUMAN' && !conductor) {
+        throw new Error('Someone must claim the Conductor crown first');
+      }
+
       const conductorId = this.state.conductorMode === 'HUMAN' ? (conductor?.id ?? null) : null;
-      const activeIds = this.state.players
-        .filter((p) => p.id !== conductorId)
-        .map((p) => p.id);
+      const activeIds = this.state.players.filter((p) => p.id !== conductorId).map((p) => p.id);
 
       if (activeIds.length < this.engine.minPlayers) {
-        throw new Error(`Need at least ${this.engine.minPlayers} players`);
+        throw new Error(`Need at least ${this.engine.minPlayers} active players`);
       }
 
       this.gameState = await this.engine.initGame(activeIds, conductorId);
@@ -66,7 +95,15 @@ export class RoomInstance {
     return this.queue.enqueue(async () => {
       if (this.state.status !== 'IN_GAME') return;
       this.gameState = await this.engine.handleAction(this.gameState, playerId, action);
-      this.schedulePhaseTimer();
+      this.broadcastSync();
+    });
+  }
+
+  async advancePhase(requesterId: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      const isConductor = this.state.players.some((p) => p.id === requesterId && p.isConductor);
+      if (!isConductor || this.state.status !== 'IN_GAME') return;
+      this.gameState = await this.engine.onTimerExpire(this.gameState);
       this.broadcastSync();
     });
   }
@@ -74,7 +111,7 @@ export class RoomInstance {
   private schedulePhaseTimer(): void {
     if (this.phaseTimer) clearTimeout(this.phaseTimer);
     const snapshot = this.engine.getPhaseSnapshot(this.gameState);
-    if (!snapshot.endsAt) return; // Human Conductor controls pacing manually
+    if (!snapshot.endsAt) return;
 
     const delayMs = Math.max(0, snapshot.endsAt - Date.now());
     this.phaseTimer = setTimeout(() => {

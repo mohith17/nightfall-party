@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import { Server } from 'socket.io';
 import { ClientToServerEvents, Player, ServerToClientEvents } from '@nightfall/shared';
 import { GameRegistry } from './games/GameRegistry.js';
+import { MafiaEngine } from './games/mafia/MafiaEngine.js';
 import { RoomRegistry } from './core/RoomRegistry.js';
 
 const fastify = Fastify({ logger: true });
@@ -10,6 +11,8 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(fastify.server
 });
 
 const gameRegistry = new GameRegistry();
+gameRegistry.register(new MafiaEngine());
+
 const roomRegistry = new RoomRegistry(gameRegistry, io);
 const socketToRoom = new Map<string, string>();
 
@@ -24,6 +27,11 @@ const makePlayer = (id: string, name: string, isHost: boolean): Player => ({
 });
 
 io.on('connection', (socket) => {
+  const getRoom = () => {
+    const code = socketToRoom.get(socket.id);
+    return code ? roomRegistry.getRoom(code) : undefined;
+  };
+
   socket.on('room:create', ({ playerName, gameId }, ack) => {
     try {
       const room = roomRegistry.createRoom(makePlayer(socket.id, playerName, true), gameId);
@@ -47,16 +55,24 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('game:start', async () => {
-    const code = socketToRoom.get(socket.id);
-    const room = code ? roomRegistry.getRoom(code) : undefined;
-    if (room) await room.startGame(socket.id).catch((e) => socket.emit('room:error', e.message));
+  socket.on('room:updateSettings', (settings) => {
+    void getRoom()?.updateSettings(socket.id, settings);
   });
 
-  socket.on('game:action', async (action) => {
-    const code = socketToRoom.get(socket.id);
-    const room = code ? roomRegistry.getRoom(code) : undefined;
-    if (room) await room.handleGameAction(socket.id, action);
+  socket.on('room:claimConductor', () => {
+    void getRoom()?.claimConductor(socket.id);
+  });
+
+  socket.on('game:start', () => {
+    void getRoom()?.startGame(socket.id).catch((e: Error) => socket.emit('room:error', e.message));
+  });
+
+  socket.on('game:action', (action) => {
+    void getRoom()?.handleGameAction(socket.id, action);
+  });
+
+  socket.on('conductor:advancePhase', () => {
+    void getRoom()?.advancePhase(socket.id);
   });
 });
 
