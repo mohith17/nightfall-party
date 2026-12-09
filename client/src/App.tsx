@@ -1,13 +1,20 @@
 import { useRoomSync } from './socket/useRoomSync';
 import { useVoiceRoom } from './voice/useVoiceRoom';
+import { useSystemAudioCue } from './audio/useSystemAudioCue';
 import { HomePage } from './pages/HomePage';
 import { LobbyView } from './components/lobby/LobbyView';
+import { MafiaBoard } from './components/games/mafia/MafiaBoard';
 import { VoiceDock } from './components/voice/VoiceDock';
 
 export function App() {
   const { payload, myId, error } = useRoomSync();
   const inRoom = Boolean(payload?.room);
   const voice = useVoiceRoom(inRoom);
+
+  useSystemAudioCue(
+    payload?.phase?.audioCue,
+    payload?.room.conductorMode === 'SYSTEM'
+  );
 
   const myPermissions = payload?.phase?.voiceMatrix[myId];
   const isDeafenedByPhase = Boolean(
@@ -32,9 +39,19 @@ export function App() {
         <HomePage />
       ) : (
         <>
-          <LobbyView room={payload.room} myId={myId} mySpeaking={voice.isSpeaking} />
+          {payload.room.status === 'IN_GAME' && payload.phase ? (
+            <MafiaBoard
+              room={payload.room}
+              phase={payload.phase}
+              gameView={payload.gameView}
+              myId={myId}
+            />
+          ) : (
+            <LobbyView room={payload.room} myId={myId} mySpeaking={voice.isSpeaking} />
+          )}
+
           <VoiceDock
-            phaseLabel={payload.phase ? payload.phase.phaseName.replace('_', ' ') : 'LOBBY VOICE'}
+            phaseLabel={payload.phase ? payload.phase.phaseName.replaceAll('_', ' ') : 'LOBBY VOICE'}
             isDeafenedByPhase={isDeafenedByPhase}
             isMuted={voice.isMuted}
             isSpeaking={voice.isSpeaking}
