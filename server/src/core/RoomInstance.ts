@@ -33,12 +33,29 @@ export class RoomInstance {
     };
   }
 
+  getAllowedSpeakersFor(playerId: string): string[] {
+    if (this.state.status !== 'IN_GAME' || !this.gameState) {
+      return this.state.players.map((p) => p.id);
+    }
+    const snapshot = this.engine.getPhaseSnapshot(this.gameState);
+    return snapshot.voiceMatrix[playerId]?.canHearFrom ?? [];
+  }
+
   async addPlayer(player: Player): Promise<void> {
     return this.queue.enqueue(async () => {
       if (this.state.status !== 'LOBBY') throw new Error('Game already started');
       if (this.state.players.length >= this.state.maxPlayers) throw new Error('Room is full');
       this.state.players.push(player);
       this.broadcastSync();
+    });
+  }
+
+  async toggleMute(playerId: string, isMuted: boolean): Promise<void> {
+    return this.queue.enqueue(async () => {
+      const player = this.state.players.find((p) => p.id === playerId);
+      if (!player) return;
+      player.isMuted = isMuted;
+      this.broadcastSync(false);
     });
   }
 
@@ -55,7 +72,7 @@ export class RoomInstance {
           this.state.players.forEach((p) => (p.isConductor = false));
         }
       }
-      this.broadcastSync();
+      this.broadcastSync(false);
     });
   }
 
@@ -63,7 +80,7 @@ export class RoomInstance {
     return this.queue.enqueue(async () => {
       if (this.state.status !== 'LOBBY' || this.state.conductorMode !== 'HUMAN') return;
       this.state.players.forEach((p) => (p.isConductor = p.id === requesterId));
-      this.broadcastSync();
+      this.broadcastSync(false);
     });
   }
 
@@ -71,19 +88,15 @@ export class RoomInstance {
     return this.queue.enqueue(async () => {
       const host = this.state.players.find((p) => p.id === requesterId && p.isHost);
       if (!host) throw new Error('Only the host can start the game');
-
       const conductor = this.state.players.find((p) => p.isConductor);
       if (this.state.conductorMode === 'HUMAN' && !conductor) {
         throw new Error('Someone must claim the Conductor crown first');
       }
-
       const conductorId = this.state.conductorMode === 'HUMAN' ? (conductor?.id ?? null) : null;
       const activeIds = this.state.players.filter((p) => p.id !== conductorId).map((p) => p.id);
-
       if (activeIds.length < this.engine.minPlayers) {
         throw new Error(`Need at least ${this.engine.minPlayers} active players`);
       }
-
       this.gameState = await this.engine.initGame(activeIds, conductorId);
       this.state.status = 'IN_GAME';
       this.schedulePhaseTimer();
@@ -112,7 +125,6 @@ export class RoomInstance {
     if (this.phaseTimer) clearTimeout(this.phaseTimer);
     const snapshot = this.engine.getPhaseSnapshot(this.gameState);
     if (!snapshot.endsAt) return;
-
     const delayMs = Math.max(0, snapshot.endsAt - Date.now());
     this.phaseTimer = setTimeout(() => {
       void this.queue.enqueue(async () => {
@@ -123,7 +135,7 @@ export class RoomInstance {
     }, delayMs);
   }
 
-  broadcastSync(): void {
+  broadcastSync(notifyVoice = true): void {
     const phase = this.gameState ? this.engine.getPhaseSnapshot(this.gameState) : null;
     for (const player of this.state.players) {
       this.io.to(player.id).emit('room:sync', {
@@ -131,6 +143,7 @@ export class RoomInstance {
         phase,
         gameView: this.gameState ? this.engine.sanitizeForPlayer(this.gameState, player.id) : null,
       });
+      if (notifyVoice) this.io.to(player.id).emit('voice:matrixUpdated');
     }
   }
 }

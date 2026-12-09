@@ -1,10 +1,11 @@
 import { ConductorMode, RoomState, ThemeId } from '../contracts/room.types.js';
 import { GamePhaseSnapshot } from '../contracts/gameEngine.js';
+import { SfuSessionDescription, VoiceInitResponse, VoiceSyncResponse } from '../contracts/voice.types.js';
 
 export interface PersonalizedGamePayload {
   room: RoomState;
   phase: GamePhaseSnapshot | null;
-  gameView: unknown; // Sanitized per-player state (hides secret roles)
+  gameView: unknown;
 }
 
 export interface ClientToServerEvents {
@@ -21,9 +22,21 @@ export interface ClientToServerEvents {
   'game:start': () => void;
   'game:action': (action: unknown) => void;
   'conductor:advancePhase': () => void;
+  'voice:init': (ack: (res: VoiceInitResponse) => void) => void;
+  'voice:publishTrack': (
+    payload: { sessionDescription: SfuSessionDescription; mid: string },
+    ack: (res: VoiceSyncResponse) => void
+  ) => void;
+  'voice:syncSubscriptions': (ack: (res: VoiceSyncResponse) => void) => void;
+  'voice:renegotiate': (
+    payload: { sessionDescription: SfuSessionDescription },
+    ack: (res: { ok: boolean }) => void
+  ) => void;
+  'voice:toggleMute': (isMuted: boolean) => void;
 }
 
 export interface ServerToClientEvents {
   'room:sync': (payload: PersonalizedGamePayload) => void;
   'room:error': (message: string) => void;
+  'voice:matrixUpdated': () => void;
 }

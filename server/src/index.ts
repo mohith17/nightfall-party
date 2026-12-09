@@ -1,9 +1,11 @@
 import Fastify from 'fastify';
 import { Server } from 'socket.io';
 import { ClientToServerEvents, Player, ServerToClientEvents } from '@nightfall/shared';
+import { env } from './config/env.js';
 import { GameRegistry } from './games/GameRegistry.js';
 import { MafiaEngine } from './games/mafia/MafiaEngine.js';
 import { RoomRegistry } from './core/RoomRegistry.js';
+import { VoiceSessionManager } from './voice/VoiceSessionManager.js';
 
 const fastify = Fastify({ logger: true });
 const io = new Server<ClientToServerEvents, ServerToClientEvents>(fastify.server, {
@@ -14,6 +16,7 @@ const gameRegistry = new GameRegistry();
 gameRegistry.register(new MafiaEngine());
 
 const roomRegistry = new RoomRegistry(gameRegistry, io);
+const voiceManager = new VoiceSessionManager();
 const socketToRoom = new Map<string, string>();
 
 const makePlayer = (id: string, name: string, isHost: boolean): Player => ({
@@ -55,25 +58,32 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('room:updateSettings', (settings) => {
-    void getRoom()?.updateSettings(socket.id, settings);
+  socket.on('room:updateSettings', (s) => void getRoom()?.updateSettings(socket.id, s));
+  socket.on('room:claimConductor', () => void getRoom()?.claimConductor(socket.id));
+  socket.on('game:start', () => void getRoom()?.startGame(socket.id).catch((e: Error) => socket.emit('room:error', e.message)));
+  socket.on('game:action', (a) => void getRoom()?.handleGameAction(socket.id, a));
+  socket.on('conductor:advancePhase', () => void getRoom()?.advancePhase(socket.id));
+
+  socket.on('voice:init', async (ack) => {
+    ack(await voiceManager.initPlayerSession(socket.id).catch((e: Error) => ({ ok: false, error: e.message })));
   });
 
-  socket.on('room:claimConductor', () => {
-    void getRoom()?.claimConductor(socket.id);
+  socket.on('voice:publishTrack', async ({ sessionDescription, mid }, ack) => {
+    ack(await voiceManager.publishMicTrack(socket.id, sessionDescription, mid).catch((e: Error) => ({ ok: false, error: e.message })));
   });
 
-  socket.on('game:start', () => {
-    void getRoom()?.startGame(socket.id).catch((e: Error) => socket.emit('room:error', e.message));
+  socket.on('voice:syncSubscriptions', async (ack) => {
+    const allowed = getRoom()?.getAllowedSpeakersFor(socket.id) ?? [];
+    ack(await voiceManager.syncAllowedTracks(socket.id, allowed).catch((e: Error) => ({ ok: false, error: e.message })));
   });
 
-  socket.on('game:action', (action) => {
-    void getRoom()?.handleGameAction(socket.id, action);
+  socket.on('voice:renegotiate', async ({ sessionDescription }, ack) => {
+    await voiceManager.completeRenegotiation(socket.id, sessionDescription);
+    ack({ ok: true });
   });
 
-  socket.on('conductor:advancePhase', () => {
-    void getRoom()?.advancePhase(socket.id);
-  });
+  socket.on('voice:toggleMute', (isMuted) => void getRoom()?.toggleMute(socket.id, isMuted));
+  socket.on('disconnect', () => voiceManager.removePlayer(socket.id));
 });
 
-await fastify.listen({ port: 4000, host: '0.0.0.0' });
+await fastify.listen({ port: env.port, host: '0.0.0.0' });
