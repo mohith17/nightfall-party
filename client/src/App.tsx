@@ -10,12 +10,6 @@ import { ChatAndPollDrawer } from './components/chat/ChatAndPollDrawer';
 export function App() {
   const { payload, myId, error } = useRoomSync();
   const inRoom = Boolean(payload?.room);
-  const voice = useVoiceRoom(inRoom);
-
-  useSystemAudioCue(
-    payload?.phase?.audioCue,
-    payload?.room.conductorMode === 'SYSTEM'
-  );
 
   const myPermissions = payload?.phase?.voiceMatrix[myId];
   const isDeafenedByPhase = Boolean(
@@ -23,6 +17,19 @@ export function App() {
       myPermissions &&
       myPermissions.canSpeakTo.length === 0 &&
       myPermissions.canHearFrom.length === 0
+  );
+
+  const allowedSpeakerIds = payload
+    ? payload.room.status === 'IN_GAME' && myPermissions
+      ? myPermissions.canHearFrom
+      : payload.room.players.map((p) => p.id)
+    : [];
+
+  const voice = useVoiceRoom(inRoom, myId, allowedSpeakerIds, isDeafenedByPhase);
+
+  useSystemAudioCue(
+    payload?.phase?.audioCue,
+    payload?.room.conductorMode === 'SYSTEM'
   );
 
   return (
