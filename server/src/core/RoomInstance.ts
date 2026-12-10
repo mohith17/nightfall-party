@@ -5,6 +5,7 @@ import {
   ClientToServerEvents,
   ConductorMode,
   IGameEngine,
+  MafiaSettings,
   Player,
   RoomPoll,
   RoomState,
@@ -18,6 +19,7 @@ export class RoomInstance {
   public state: RoomState;
   private gameState: unknown = null;
   private phaseTimer: NodeJS.Timeout | null = null;
+  private disconnectTimers = new Map<string, NodeJS.Timeout>();
   private chatLog: ChatMessage[] = [];
   private activePoll: RoomPoll | null = null;
 
@@ -35,6 +37,12 @@ export class RoomInstance {
       status: 'LOBBY',
       players: [host],
       maxPlayers: engine.maxPlayers,
+      mafiaSettings: {
+        mafiaCount: 1,
+        doctorCount: 1,
+        detectiveCount: 1,
+        debateSeconds: 90,
+      },
     };
   }
 
@@ -48,6 +56,14 @@ export class RoomInstance {
 
   async addPlayer(player: Player): Promise<void> {
     return this.queue.enqueue(async () => {
+      const existing = this.state.players.find((p) => p.id === player.id);
+      if (existing) {
+        this.clearDisconnectTimer(player.id);
+        existing.isConnected = true;
+        existing.name = player.name;
+        this.broadcastSync();
+        return;
+      }
       if (this.state.status !== 'LOBBY') throw new Error('Game already started');
       if (this.state.players.length >= this.state.maxPlayers) throw new Error('Room is full');
       this.state.players.push(player);
@@ -55,8 +71,43 @@ export class RoomInstance {
     });
   }
 
+  async reconnectPlayer(playerId: string): Promise<boolean> {
+    return this.queue.enqueue(async () => {
+      const player = this.state.players.find((p) => p.id === playerId);
+      if (!player) return false;
+      this.clearDisconnectTimer(playerId);
+      player.isConnected = true;
+      this.broadcastSync();
+      return true;
+    });
+  }
+
+  markDisconnected(playerId: string, onEmptyRoom: () => void): void {
+    const player = this.state.players.find((p) => p.id === playerId);
+    if (!player) return;
+    player.isConnected = false;
+    this.broadcastSync(false);
+
+    this.clearDisconnectTimer(playerId);
+    const timer = setTimeout(() => {
+      void this.removePlayer(playerId).then((isEmpty) => {
+        if (isEmpty) onEmptyRoom();
+      });
+    }, 15_000);
+    this.disconnectTimers.set(playerId, timer);
+  }
+
+  private clearDisconnectTimer(playerId: string): void {
+    const existing = this.disconnectTimers.get(playerId);
+    if (existing) {
+      clearTimeout(existing);
+      this.disconnectTimers.delete(playerId);
+    }
+  }
+
   async removePlayer(playerId: string): Promise<boolean> {
     return this.queue.enqueue(async () => {
+      this.clearDisconnectTimer(playerId);
       const idx = this.state.players.findIndex((p) => p.id === playerId);
       if (idx === -1) return this.state.players.length === 0;
       const [removed] = this.state.players.splice(idx, 1);
@@ -82,6 +133,7 @@ export class RoomInstance {
   }
 
   private performKick(targetId: string, reason: string): void {
+    this.clearDisconnectTimer(targetId);
     const exists = this.state.players.some((p) => p.id === targetId);
     if (!exists) return;
     this.state.players = this.state.players.filter((p) => p.id !== targetId);
@@ -107,7 +159,7 @@ export class RoomInstance {
           if (snap.phaseName === 'NIGHT_MAFIA' && (perms?.canSpeakTo.length ?? 0) > 0) {
             channel = 'MAFIA';
           } else {
-            return; // Sleeping roles cannot chat during night
+            return;
           }
         }
       }
@@ -230,7 +282,11 @@ export class RoomInstance {
 
   async updateSettings(
     requesterId: string,
-    settings: { conductorMode?: ConductorMode; theme?: ThemeId }
+    settings: {
+      conductorMode?: ConductorMode;
+      theme?: ThemeId;
+      mafiaSettings?: Partial<MafiaSettings>;
+    }
   ): Promise<void> {
     return this.queue.enqueue(async () => {
       if (!this.state.players.some((p) => p.id === requesterId && p.isHost)) return;
@@ -240,6 +296,12 @@ export class RoomInstance {
         if (settings.conductorMode === 'SYSTEM') {
           this.state.players.forEach((p) => (p.isConductor = false));
         }
+      }
+      if (settings.mafiaSettings) {
+        this.state.mafiaSettings = {
+          ...this.state.mafiaSettings,
+          ...settings.mafiaSettings,
+        };
       }
       this.broadcastSync(false);
     });
@@ -266,7 +328,7 @@ export class RoomInstance {
       if (activeIds.length < this.engine.minPlayers) {
         throw new Error(`Need at least ${this.engine.minPlayers} active players`);
       }
-      this.gameState = await this.engine.initGame(activeIds, conductorId);
+      this.gameState = await this.engine.initGame(activeIds, conductorId, this.state.mafiaSettings);
       this.state.status = 'IN_GAME';
       this.schedulePhaseTimer();
       this.broadcastSync();

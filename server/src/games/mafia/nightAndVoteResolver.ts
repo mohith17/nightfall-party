@@ -1,7 +1,16 @@
 import { InternalMafiaState } from './mafiaState.js';
 
+function recordEliminationWill(state: InternalMafiaState, victimId: string): void {
+  const will = state.lastWills[victimId]?.trim();
+  if (will) {
+    state.revealedWills[victimId] = will;
+    state.latestTombstone = { playerId: victimId, will };
+  } else {
+    state.latestTombstone = null;
+  }
+}
+
 export function resolveNightPhase(state: InternalMafiaState): void {
-  // 1. Tally Mafia kill votes
   const tally = new Map<string, number>();
   Object.values(state.mafiaVotes).forEach((targetId) => {
     tally.set(targetId, (tally.get(targetId) ?? 0) + 1);
@@ -16,15 +25,15 @@ export function resolveNightPhase(state: InternalMafiaState): void {
     }
   }
 
-  // 2. Apply Doctor save
   if (victimId && victimId !== state.doctorTarget && state.participants[victimId]) {
     state.participants[victimId].isAlive = false;
     state.morningHeadline = `ELIMINATED:${victimId}`;
+    recordEliminationWill(state, victimId);
   } else {
     state.morningHeadline = 'PEACEFUL_NIGHT';
+    state.latestTombstone = null;
   }
 
-  // 3. Deliver Detective clue
   const detective = Object.values(state.participants).find((p) => p.isAlive && p.role === 'DETECTIVE');
   if (detective && state.detectiveTarget && state.participants[state.detectiveTarget]) {
     state.detectiveReports[detective.id] = {
@@ -61,8 +70,10 @@ export function resolveDayVotePhase(state: InternalMafiaState): void {
   if (!isTie && topTarget && state.participants[topTarget]) {
     state.participants[topTarget].isAlive = false;
     state.morningHeadline = `VOTED_OUT:${topTarget}`;
+    recordEliminationWill(state, topTarget);
   } else {
     state.morningHeadline = 'NO_CONSENSUS';
+    state.latestTombstone = null;
   }
 
   state.dayVotes = {};

@@ -1,8 +1,20 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Check, CheckCircle2, Clock, FastForward, LogOut, Search, Skull, Trophy, Vote } from 'lucide-react';
+import {
+  Check,
+  CheckCircle2,
+  Clock,
+  FastForward,
+  FileText,
+  LogOut,
+  Search,
+  Skull,
+  Trophy,
+  Vote,
+} from 'lucide-react';
 import { GamePhaseSnapshot, MafiaClientView, RoomState } from '@nightfall/shared';
 import { socket } from '../../../socket/socketClient';
+import { clearActiveRoom } from '../../../socket/playerSession';
 import { RoleRevealCard } from './RoleRevealCard';
 import { ConductorConsole } from './ConductorConsole';
 import { SkyArcBanner } from './SkyArcBanner';
@@ -17,6 +29,12 @@ interface MafiaBoardProps {
 export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
   const view = gameView as MafiaClientView;
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const [willDraft, setWillDraft] = useState(view.myLastWill ?? '');
+  const [willSaved, setWillSaved] = useState(false);
+
+  useEffect(() => {
+    setWillDraft(view.myLastWill ?? '');
+  }, [view.myLastWill]);
 
   useEffect(() => {
     if (!phase.endsAt) return setSecondsLeft(null);
@@ -53,6 +71,13 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
     } else {
       socket.emit('game:action', { type: 'NIGHT_TARGET', targetId });
     }
+  };
+
+  const saveWill = (e: React.FormEvent) => {
+    e.preventDefault();
+    socket.emit('game:action', { type: 'SET_LAST_WILL', text: willDraft });
+    setWillSaved(true);
+    setTimeout(() => setWillSaved(false), 1600);
   };
 
   return (
@@ -94,6 +119,7 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
 
           <button
             onClick={() => {
+              clearActiveRoom();
               socket.emit('room:leave');
               window.location.reload();
             }}
@@ -111,10 +137,35 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
       {view.morningHeadline && (
         <div
           className="bloomm-card"
-          style={{ padding: '14px 20px', marginBottom: 18, background: 'var(--accent-soft)', fontWeight: 700 }}
+          style={{ padding: '14px 20px', marginBottom: 14, background: 'var(--accent-soft)', fontWeight: 700 }}
         >
           {formatHeadline(view.morningHeadline)}
         </div>
+      )}
+
+      {/* Tombstone Last Will Reveal */}
+      {view.latestTombstone && (
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="bloomm-card"
+          style={{
+            padding: '14px 20px',
+            marginBottom: 18,
+            borderColor: 'var(--accent)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+          }}
+        >
+          <FileText size={20} color="var(--accent)" />
+          <div>
+            <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent)' }}>
+              LAST WILL OF {nameOf(view.latestTombstone.playerId).toUpperCase()}
+            </div>
+            <div style={{ fontStyle: 'italic', marginTop: 2 }}>"{view.latestTombstone.will}"</div>
+          </div>
+        </motion.div>
       )}
 
       {/* Detective Investigation Report */}
@@ -158,9 +209,40 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
       )}
 
       {/* Secret Role Card */}
-      <div style={{ marginBottom: 20 }}>
+      <div style={{ marginBottom: 16 }}>
         <RoleRevealCard role={view.myRole} />
       </div>
+
+      {/* Secret Last Will Editor (Alive Players) */}
+      {view.isAlive && view.myRole !== 'CONDUCTOR' && view.phase !== 'GAME_OVER' && (
+        <form
+          onSubmit={saveWill}
+          className="bloomm-card"
+          style={{
+            padding: '12px 16px',
+            marginBottom: 18,
+            display: 'flex',
+            gap: 10,
+            alignItems: 'center',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-muted)' }}>
+            <FileText size={15} /> Last Will:
+          </span>
+          <input
+            value={willDraft}
+            maxLength={140}
+            onChange={(e) => setWillDraft(e.target.value)}
+            placeholder="Write a 1-sentence note revealed if you are eliminated..."
+            className="bloomm-pill"
+            style={{ flex: 1, minWidth: 200, cursor: 'text' }}
+          />
+          <button type="submit" className="bloomm-pill" style={{ color: 'var(--accent)' }}>
+            {willSaved ? 'Saved ✓' : 'Save Will'}
+          </button>
+        </form>
+      )}
 
       {/* Skip Debate Majority Button */}
       {view.phase === 'DAY_DEBATE' && view.isAlive && view.myRole !== 'CONDUCTOR' && (
@@ -203,7 +285,7 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
               className="bloomm-card"
               style={{
                 padding: 16,
-                opacity: p.isAlive ? 1 : 0.5,
+                opacity: p.isAlive ? 1 : 0.65,
                 borderColor: isSelected ? 'var(--accent)' : 'var(--border-subtle)',
                 display: 'flex',
                 flexDirection: 'column',
@@ -227,6 +309,21 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4 }}>
                   {p.role === 'UNKNOWN' ? (p.isAlive ? 'Alive' : 'Eliminated') : p.role}
                 </div>
+
+                {p.revealedWill && (
+                  <div
+                    style={{
+                      marginTop: 8,
+                      padding: '6px 8px',
+                      borderRadius: 10,
+                      background: 'var(--bg-pill)',
+                      fontSize: '0.75rem',
+                      fontStyle: 'italic',
+                    }}
+                  >
+                    "{p.revealedWill}"
+                  </div>
+                )}
               </div>
 
               {view.phase === 'DAY_VOTING' && p.votesReceived > 0 && (

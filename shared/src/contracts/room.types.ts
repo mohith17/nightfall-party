@@ -2,8 +2,15 @@ export type ConductorMode = 'SYSTEM' | 'HUMAN';
 export type ThemeId = 'pastel-cream' | 'burgundy-noir' | 'midnight-velvet';
 export type ChatChannel = 'PUBLIC' | 'MAFIA' | 'GHOST';
 
+export interface MafiaSettings {
+  mafiaCount: number;
+  doctorCount: number;
+  detectiveCount: number;
+  debateSeconds: 60 | 90 | 120;
+}
+
 export interface Player {
-  id: string;
+  id: string; // Persistent sessionToken so browser refresh keeps your seat & role
   name: string;
   avatarSeed: string;
   isHost: boolean;
@@ -42,4 +49,5 @@ export interface RoomState {
   status: 'LOBBY' | 'IN_GAME' | 'ENDED';
   players: Player[];
   maxPlayers: number;
+  mafiaSettings: MafiaSettings;
 }

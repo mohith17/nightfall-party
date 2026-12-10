@@ -1,4 +1,4 @@
-import { ChatMessage, ConductorMode, RoomPoll, RoomState, ThemeId } from '../contracts/room.types.js';
+import { ChatMessage, ConductorMode, MafiaSettings, RoomPoll, RoomState, ThemeId } from '../contracts/room.types.js';
 import { GamePhaseSnapshot } from '../contracts/gameEngine.js';
 import { SfuSessionDescription, VoiceInitResponse, VoiceSyncResponse } from '../contracts/voice.types.js';
 
@@ -12,16 +12,24 @@ export interface PersonalizedGamePayload {
 
 export interface ClientToServerEvents {
   'room:create': (
-    payload: { playerName: string; gameId: string },
+    payload: { playerName: string; gameId: string; playerToken: string },
     ack: (res: { ok: boolean; code?: string; error?: string }) => void
   ) => void;
   'room:join': (
-    payload: { code: string; playerName: string },
+    payload: { code: string; playerName: string; playerToken: string },
     ack: (res: { ok: boolean; error?: string }) => void
+  ) => void;
+  'room:reconnect': (
+    payload: { code: string; playerToken: string },
+    ack: (res: { ok: boolean }) => void
   ) => void;
   'room:leave': () => void;
   'room:kick': (targetId: string) => void;
-  'room:updateSettings': (payload: { conductorMode?: ConductorMode; theme?: ThemeId }) => void;
+  'room:updateSettings': (payload: {
+    conductorMode?: ConductorMode;
+    theme?: ThemeId;
+    mafiaSettings?: Partial<MafiaSettings>;
+  }) => void;
   'room:claimConductor': () => void;
   'game:start': () => void;
   'game:stop': () => void;

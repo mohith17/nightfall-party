@@ -4,6 +4,7 @@ import {
   MafiaAction,
   MafiaClientView,
   MafiaPhase,
+  MafiaSettings,
 } from '@nightfall/shared';
 import { InternalMafiaState, SYSTEM_PHASE_MS } from './mafiaState.js';
 import { dealMafiaRoles } from './roleDealer.js';
@@ -14,24 +15,33 @@ import {
   resolveNightPhase,
 } from './nightAndVoteResolver.js';
 
-export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction> {
+export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction, MafiaSettings> {
   readonly gameId = 'mafia';
   readonly minPlayers = 4;
   readonly maxPlayers = 15;
 
-  async initGame(playerIds: string[], conductorId: string | null): Promise<InternalMafiaState> {
+  async initGame(
+    playerIds: string[],
+    conductorId: string | null,
+    settings?: MafiaSettings
+  ): Promise<InternalMafiaState> {
+    const debateDurationMs = (settings?.debateSeconds ?? 90) * 1000;
     return {
       round: 1,
       phase: 'ROLE_REVEAL',
-      phaseEndsAt: this.nextDeadline('ROLE_REVEAL', conductorId),
+      phaseEndsAt: this.nextDeadline('ROLE_REVEAL', conductorId, debateDurationMs),
+      debateDurationMs,
       conductorId,
-      participants: dealMafiaRoles(playerIds),
+      participants: dealMafiaRoles(playerIds, settings),
       mafiaVotes: {},
       doctorTarget: null,
       detectiveTarget: null,
       detectiveReports: {},
       dayVotes: {},
       debateSkips: {},
+      lastWills: {},
+      revealedWills: {},
+      latestTombstone: null,
       morningHeadline: null,
       winner: null,
       conductorChannel: 'ALL',
@@ -50,6 +60,11 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction>
 
     const actor = state.participants[playerId];
     if (!actor || !actor.isAlive) return state;
+
+    if (action.type === 'SET_LAST_WILL') {
+      state.lastWills[playerId] = action.text.trim().slice(0, 140);
+      return state;
+    }
 
     if (action.type === 'NIGHT_TARGET') {
       if (state.phase === 'NIGHT_MAFIA' && actor.role === 'MAFIA') {
@@ -128,7 +143,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction>
 
     state.phase = nextPhase;
     state.conductorChannel = nextPhase === 'NIGHT_MAFIA' ? 'MAFIA' : 'ALL';
-    state.phaseEndsAt = this.nextDeadline(nextPhase, state.conductorId);
+    state.phaseEndsAt = this.nextDeadline(nextPhase, state.conductorId, state.debateDurationMs);
     return state;
   }
 
@@ -167,6 +182,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction>
           role: canSeeRole ? p.role : 'UNKNOWN',
           votesReceived: voteCounts[p.id] ?? 0,
           hasVoted: p.id in state.dayVotes,
+          revealedWill: !p.isAlive ? (state.revealedWills[p.id] ?? null) : null,
         };
       }),
       selectedTargetId:
@@ -181,6 +197,8 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction>
       debateSkipCount: aliveList.filter((p) => state.debateSkips[p.id]).length,
       aliveCount: aliveList.length,
       hasSkippedDebate: Boolean(state.debateSkips[viewerId]),
+      myLastWill: state.lastWills[viewerId] ?? '',
+      latestTombstone: state.latestTombstone,
       detectiveReport: state.detectiveReports[viewerId] ?? null,
       morningHeadline: state.morningHeadline,
       winner: state.winner,
@@ -188,8 +206,13 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction>
     };
   }
 
-  private nextDeadline(phase: MafiaPhase, conductorId: string | null): number | null {
+  private nextDeadline(
+    phase: MafiaPhase,
+    conductorId: string | null,
+    debateDurationMs: number
+  ): number | null {
     if (conductorId) return null;
+    if (phase === 'DAY_DEBATE') return Date.now() + debateDurationMs;
     const duration = SYSTEM_PHASE_MS[phase];
     return duration ? Date.now() + duration : null;
   }

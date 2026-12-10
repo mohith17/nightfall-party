@@ -14,12 +14,12 @@ export interface GamePhaseSnapshot {
   audioCue?: string;       // Sound/TTS trigger for System Conductor
 }
 
-export interface IGameEngine<TState = unknown, TAction = unknown> {
+export interface IGameEngine<TState = unknown, TAction = unknown, TSettings = unknown> {
   readonly gameId: string;
   readonly minPlayers: number;
   readonly maxPlayers: number;
 
-  initGame(playerIds: string[], conductorId: string | null): Promise<TState>;
+  initGame(playerIds: string[], conductorId: string | null, settings?: TSettings): Promise<TState>;
   handleAction(state: TState, playerId: string, action: TAction): Promise<TState>;
   onTimerExpire(state: TState): Promise<TState>;
   getPhaseSnapshot(state: TState): GamePhaseSnapshot;

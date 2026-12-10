@@ -9,7 +9,7 @@ import { VoiceSessionManager } from './voice/VoiceSessionManager.js';
 
 const fastify = Fastify({ logger: true });
 const io = new Server<ClientToServerEvents, ServerToClientEvents>(fastify.server, {
-  cors: { origin: '*' },
+  cors: { origin: env.clientOrigin },
 });
 
 const gameRegistry = new GameRegistry();
@@ -17,7 +17,7 @@ gameRegistry.register(new MafiaEngine());
 
 const roomRegistry = new RoomRegistry(gameRegistry, io);
 const voiceManager = new VoiceSessionManager();
-const socketToRoom = new Map<string, string>();
+const socketToIdentity = new Map<string, { code: string; playerId: string }>();
 
 const makePlayer = (id: string, name: string, isHost: boolean): Player => ({
   id,
@@ -30,25 +30,33 @@ const makePlayer = (id: string, name: string, isHost: boolean): Player => ({
 });
 
 io.on('connection', (socket) => {
+  const getIdentity = () => socketToIdentity.get(socket.id);
   const getRoom = () => {
-    const code = socketToRoom.get(socket.id);
-    return code ? roomRegistry.getRoom(code) : undefined;
+    const ident = getIdentity();
+    return ident ? roomRegistry.getRoom(ident.code) : undefined;
+  };
+  const myPlayerId = () => getIdentity()?.playerId ?? socket.id;
+
+  const bindIdentity = (code: string, playerId: string) => {
+    socketToIdentity.set(socket.id, { code, playerId });
+    void socket.join(playerId);
   };
 
-  const leaveCurrentRoom = async () => {
-    const code = socketToRoom.get(socket.id);
-    if (!code) return;
-    socketToRoom.delete(socket.id);
-    const room = roomRegistry.getRoom(code);
-    if (room && (await room.removePlayer(socket.id))) {
-      roomRegistry.deleteRoom(code);
+  const leaveExplicitly = async () => {
+    const ident = getIdentity();
+    if (!ident) return;
+    socketToIdentity.delete(socket.id);
+    const room = roomRegistry.getRoom(ident.code);
+    if (room && (await room.removePlayer(ident.playerId))) {
+      roomRegistry.deleteRoom(ident.code);
     }
   };
 
-  socket.on('room:create', ({ playerName, gameId }, ack) => {
+  socket.on('room:create', ({ playerName, gameId, playerToken }, ack) => {
     try {
-      const room = roomRegistry.createRoom(makePlayer(socket.id, playerName, true), gameId);
-      socketToRoom.set(socket.id, room.state.code);
+      const id = playerToken || socket.id;
+      const room = roomRegistry.createRoom(makePlayer(id, playerName, true), gameId);
+      bindIdentity(room.state.code, id);
       room.broadcastSync();
       ack({ ok: true, code: room.state.code });
     } catch (err) {
@@ -56,56 +64,72 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('room:join', async ({ code, playerName }, ack) => {
+  socket.on('room:join', async ({ code, playerName, playerToken }, ack) => {
     try {
+      const id = playerToken || socket.id;
       const room = roomRegistry.getRoom(code);
       if (!room) return ack({ ok: false, error: 'Room not found' });
-      await room.addPlayer(makePlayer(socket.id, playerName, false));
-      socketToRoom.set(socket.id, room.state.code);
+      await room.addPlayer(makePlayer(id, playerName, false));
+      bindIdentity(room.state.code, id);
       ack({ ok: true });
     } catch (err) {
       ack({ ok: false, error: (err as Error).message });
     }
   });
 
-  socket.on('room:leave', () => void leaveCurrentRoom());
-  socket.on('room:kick', (targetId) => void getRoom()?.kickPlayer(socket.id, targetId));
-  socket.on('room:updateSettings', (s) => void getRoom()?.updateSettings(socket.id, s));
-  socket.on('room:claimConductor', () => void getRoom()?.claimConductor(socket.id));
-  socket.on('game:start', () => void getRoom()?.startGame(socket.id).catch((e: Error) => socket.emit('room:error', e.message)));
-  socket.on('game:stop', () => void getRoom()?.stopToLobby(socket.id));
-  socket.on('game:resetToLobby', () => void getRoom()?.stopToLobby(socket.id));
-  socket.on('game:action', (a) => void getRoom()?.handleGameAction(socket.id, a));
-  socket.on('conductor:advancePhase', () => void getRoom()?.advancePhase(socket.id));
+  socket.on('room:reconnect', async ({ code, playerToken }, ack) => {
+    const room = roomRegistry.getRoom(code);
+    if (!room) return ack({ ok: false });
+    bindIdentity(room.state.code, playerToken);
+    const ok = await room.reconnectPlayer(playerToken);
+    if (!ok) socketToIdentity.delete(socket.id);
+    ack({ ok });
+  });
 
-  socket.on('chat:send', (text) => void getRoom()?.sendChat(socket.id, text));
-  socket.on('poll:createKick', (targetId) => void getRoom()?.createKickPoll(socket.id, targetId));
-  socket.on('poll:createCustom', ({ question, options }) => void getRoom()?.createCustomPoll(socket.id, question, options));
-  socket.on('poll:vote', (optionIndex) => void getRoom()?.votePoll(socket.id, optionIndex));
+  socket.on('room:leave', () => void leaveExplicitly());
+  socket.on('room:kick', (targetId) => void getRoom()?.kickPlayer(myPlayerId(), targetId));
+  socket.on('room:updateSettings', (s) => void getRoom()?.updateSettings(myPlayerId(), s));
+  socket.on('room:claimConductor', () => void getRoom()?.claimConductor(myPlayerId()));
+  socket.on('game:start', () => void getRoom()?.startGame(myPlayerId()).catch((e: Error) => socket.emit('room:error', e.message)));
+  socket.on('game:stop', () => void getRoom()?.stopToLobby(myPlayerId()));
+  socket.on('game:resetToLobby', () => void getRoom()?.stopToLobby(myPlayerId()));
+  socket.on('game:action', (a) => void getRoom()?.handleGameAction(myPlayerId(), a));
+  socket.on('conductor:advancePhase', () => void getRoom()?.advancePhase(myPlayerId()));
+
+  socket.on('chat:send', (text) => void getRoom()?.sendChat(myPlayerId(), text));
+  socket.on('poll:createKick', (targetId) => void getRoom()?.createKickPoll(myPlayerId(), targetId));
+  socket.on('poll:createCustom', ({ question, options }) => void getRoom()?.createCustomPoll(myPlayerId(), question, options));
+  socket.on('poll:vote', (optionIndex) => void getRoom()?.votePoll(myPlayerId(), optionIndex));
 
   socket.on('voice:init', async (ack) => {
-    ack(await voiceManager.initPlayerSession(socket.id).catch((e: Error) => ({ ok: false, error: e.message })));
+    ack(await voiceManager.initPlayerSession(myPlayerId()).catch((e: Error) => ({ ok: false, error: e.message })));
   });
 
   socket.on('voice:publishTrack', async ({ sessionDescription, mid }, ack) => {
-    ack(await voiceManager.publishMicTrack(socket.id, sessionDescription, mid).catch((e: Error) => ({ ok: false, error: e.message })));
+    ack(await voiceManager.publishMicTrack(myPlayerId(), sessionDescription, mid).catch((e: Error) => ({ ok: false, error: e.message })));
   });
 
   socket.on('voice:syncSubscriptions', async (ack) => {
-    const allowed = getRoom()?.getAllowedSpeakersFor(socket.id) ?? [];
-    ack(await voiceManager.syncAllowedTracks(socket.id, allowed).catch((e: Error) => ({ ok: false, error: e.message })));
+    const allowed = getRoom()?.getAllowedSpeakersFor(myPlayerId()) ?? [];
+    ack(await voiceManager.syncAllowedTracks(myPlayerId(), allowed).catch((e: Error) => ({ ok: false, error: e.message })));
   });
 
   socket.on('voice:renegotiate', async ({ sessionDescription }, ack) => {
-    await voiceManager.completeRenegotiation(socket.id, sessionDescription);
+    await voiceManager.completeRenegotiation(myPlayerId(), sessionDescription);
     ack({ ok: true });
   });
 
-  socket.on('voice:toggleMute', (isMuted) => void getRoom()?.toggleMute(socket.id, isMuted));
+  socket.on('voice:toggleMute', (isMuted) => void getRoom()?.toggleMute(myPlayerId(), isMuted));
 
   socket.on('disconnect', () => {
-    void leaveCurrentRoom();
-    voiceManager.removePlayer(socket.id);
+    const ident = getIdentity();
+    socketToIdentity.delete(socket.id);
+    if (!ident) return;
+    const room = roomRegistry.getRoom(ident.code);
+    if (room) {
+      room.markDisconnected(ident.playerId, () => roomRegistry.deleteRoom(ident.code));
+    }
+    voiceManager.removePlayer(ident.playerId);
   });
 });
 
