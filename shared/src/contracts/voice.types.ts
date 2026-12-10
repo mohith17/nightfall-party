@@ -23,3 +23,15 @@ export interface VoiceSyncResponse {
   allowedSpeakerIds?: string[];
   error?: string;
 }
+
+export interface VoiceSignalPayload {
+  targetId: string;
+  description?: { type: 'offer' | 'answer'; sdp: string };
+  candidate?: Record<string, unknown>;
+}
+
+export interface IncomingVoiceSignal {
+  fromId: string;
+  description?: { type: 'offer' | 'answer'; sdp: string };
+  candidate?: Record<string, unknown>;
+}

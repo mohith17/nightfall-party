@@ -5,7 +5,6 @@ import { env } from './config/env.js';
 import { GameRegistry } from './games/GameRegistry.js';
 import { MafiaEngine } from './games/mafia/MafiaEngine.js';
 import { RoomRegistry } from './core/RoomRegistry.js';
-import { VoiceSessionManager } from './voice/VoiceSessionManager.js';
 
 const fastify = Fastify({ logger: true });
 const io = new Server<ClientToServerEvents, ServerToClientEvents>(fastify.server, {
@@ -16,7 +15,6 @@ const gameRegistry = new GameRegistry();
 gameRegistry.register(new MafiaEngine());
 
 const roomRegistry = new RoomRegistry(gameRegistry, io);
-const voiceManager = new VoiceSessionManager();
 const socketToIdentity = new Map<string, { code: string; playerId: string }>();
 
 const makePlayer = (id: string, name: string, isHost: boolean): Player => ({
@@ -101,22 +99,17 @@ io.on('connection', (socket) => {
   socket.on('poll:createCustom', ({ question, options }) => void getRoom()?.createCustomPoll(myPlayerId(), question, options));
   socket.on('poll:vote', (optionIndex) => void getRoom()?.votePoll(myPlayerId(), optionIndex));
 
-  socket.on('voice:init', async (ack) => {
-    ack(await voiceManager.initPlayerSession(myPlayerId()).catch((e: Error) => ({ ok: false, error: e.message })));
-  });
-
-  socket.on('voice:publishTrack', async ({ sessionDescription, mid }, ack) => {
-    ack(await voiceManager.publishMicTrack(myPlayerId(), sessionDescription, mid).catch((e: Error) => ({ ok: false, error: e.message })));
-  });
-
-  socket.on('voice:syncSubscriptions', async (ack) => {
-    const allowed = getRoom()?.getAllowedSpeakersFor(myPlayerId()) ?? [];
-    ack(await voiceManager.syncAllowedTracks(myPlayerId(), allowed).catch((e: Error) => ({ ok: false, error: e.message })));
-  });
-
-  socket.on('voice:renegotiate', async ({ sessionDescription }, ack) => {
-    await voiceManager.completeRenegotiation(myPlayerId(), sessionDescription);
-    ack({ ok: true });
+  // Phase-verified WebRTC signaling relay (zero external SFU required)
+  socket.on('voice:signal', (payload) => {
+    const room = getRoom();
+    if (!room) return;
+    const allowed = room.getAllowedSpeakersFor(payload.targetId);
+    if (!allowed.includes(myPlayerId())) return;
+    io.to(payload.targetId).emit('voice:signal', {
+      fromId: myPlayerId(),
+      description: payload.description,
+      candidate: payload.candidate,
+    });
   });
 
   socket.on('voice:toggleMute', (isMuted) => void getRoom()?.toggleMute(myPlayerId(), isMuted));
@@ -129,7 +122,6 @@ io.on('connection', (socket) => {
     if (room) {
       room.markDisconnected(ident.playerId, () => roomRegistry.deleteRoom(ident.code));
     }
-    voiceManager.removePlayer(ident.playerId);
   });
 });
 
