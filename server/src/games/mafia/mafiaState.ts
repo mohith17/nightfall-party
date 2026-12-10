@@ -17,6 +17,7 @@ export interface InternalMafiaState {
   detectiveTarget: string | null;
   detectiveReports: Record<string, { targetId: string; isMafia: boolean }>;
   dayVotes: Record<string, string | null>;
+  debateSkips: Record<string, boolean>;
   morningHeadline: string | null;
   winner: 'TOWN' | 'MAFIA' | null;
   conductorChannel: ConductorWhisperChannel;

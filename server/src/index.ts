@@ -35,6 +35,16 @@ io.on('connection', (socket) => {
     return code ? roomRegistry.getRoom(code) : undefined;
   };
 
+  const leaveCurrentRoom = async () => {
+    const code = socketToRoom.get(socket.id);
+    if (!code) return;
+    socketToRoom.delete(socket.id);
+    const room = roomRegistry.getRoom(code);
+    if (room && (await room.removePlayer(socket.id))) {
+      roomRegistry.deleteRoom(code);
+    }
+  };
+
   socket.on('room:create', ({ playerName, gameId }, ack) => {
     try {
       const room = roomRegistry.createRoom(makePlayer(socket.id, playerName, true), gameId);
@@ -58,11 +68,20 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('room:leave', () => void leaveCurrentRoom());
+  socket.on('room:kick', (targetId) => void getRoom()?.kickPlayer(socket.id, targetId));
   socket.on('room:updateSettings', (s) => void getRoom()?.updateSettings(socket.id, s));
   socket.on('room:claimConductor', () => void getRoom()?.claimConductor(socket.id));
   socket.on('game:start', () => void getRoom()?.startGame(socket.id).catch((e: Error) => socket.emit('room:error', e.message)));
+  socket.on('game:stop', () => void getRoom()?.stopToLobby(socket.id));
+  socket.on('game:resetToLobby', () => void getRoom()?.stopToLobby(socket.id));
   socket.on('game:action', (a) => void getRoom()?.handleGameAction(socket.id, a));
   socket.on('conductor:advancePhase', () => void getRoom()?.advancePhase(socket.id));
+
+  socket.on('chat:send', (text) => void getRoom()?.sendChat(socket.id, text));
+  socket.on('poll:createKick', (targetId) => void getRoom()?.createKickPoll(socket.id, targetId));
+  socket.on('poll:createCustom', ({ question, options }) => void getRoom()?.createCustomPoll(socket.id, question, options));
+  socket.on('poll:vote', (optionIndex) => void getRoom()?.votePoll(socket.id, optionIndex));
 
   socket.on('voice:init', async (ack) => {
     ack(await voiceManager.initPlayerSession(socket.id).catch((e: Error) => ({ ok: false, error: e.message })));
@@ -83,7 +102,11 @@ io.on('connection', (socket) => {
   });
 
   socket.on('voice:toggleMute', (isMuted) => void getRoom()?.toggleMute(socket.id, isMuted));
-  socket.on('disconnect', () => voiceManager.removePlayer(socket.id));
+
+  socket.on('disconnect', () => {
+    void leaveCurrentRoom();
+    voiceManager.removePlayer(socket.id);
+  });
 });
 
 await fastify.listen({ port: env.port, host: '0.0.0.0' });

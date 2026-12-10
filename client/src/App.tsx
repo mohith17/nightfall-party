@@ -5,6 +5,7 @@ import { HomePage } from './pages/HomePage';
 import { LobbyView } from './components/lobby/LobbyView';
 import { MafiaBoard } from './components/games/mafia/MafiaBoard';
 import { VoiceDock } from './components/voice/VoiceDock';
+import { ChatAndPollDrawer } from './components/chat/ChatAndPollDrawer';
 
 export function App() {
   const { payload, myId, error } = useRoomSync();
@@ -29,7 +30,7 @@ export function App() {
       {error && (
         <div
           className="bloomm-pill"
-          style={{ position: 'fixed', top: 16, right: 16, background: 'var(--accent)', color: '#fff', zIndex: 60 }}
+          style={{ position: 'fixed', top: 16, right: 16, background: 'var(--accent)', color: '#fff', zIndex: 70 }}
         >
           {error}
         </div>
@@ -57,6 +58,13 @@ export function App() {
             isSpeaking={voice.isSpeaking}
             voiceNote={voice.voiceNote}
             onToggleMute={voice.toggleMute}
+          />
+
+          <ChatAndPollDrawer
+            players={payload.room.players}
+            myId={myId}
+            chat={payload.chat}
+            poll={payload.poll}
           />
         </>
       )}

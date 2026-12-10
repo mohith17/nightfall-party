@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion';
-import { Crown, MicOff, Shield } from 'lucide-react';
+import { Crown, MicOff, Shield, UserX } from 'lucide-react';
 import { Player } from '@nightfall/shared';
+import { socket } from '../../socket/socketClient';
 
 const PASTEL_RING = ['#f4a2b8', '#a5b4fc', '#86efac', '#fcd34d', '#f9a8d4', '#93c5fd'];
 
@@ -8,20 +9,15 @@ interface PlayerGridProps {
   players: Player[];
   maxPlayers: number;
   myId: string;
+  isHost: boolean;
   mySpeaking: boolean;
 }
 
-export function PlayerGrid({ players, maxPlayers, myId, mySpeaking }: PlayerGridProps) {
+export function PlayerGrid({ players, maxPlayers, myId, isHost, mySpeaking }: PlayerGridProps) {
   const emptySlots = Math.max(0, maxPlayers - players.length);
 
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
-        gap: 14,
-      }}
-    >
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 14 }}>
       {players.map((p, idx) => {
         const activeRing = p.id === myId && mySpeaking && !p.isMuted;
         return (
@@ -38,6 +34,17 @@ export function PlayerGrid({ players, maxPlayers, myId, mySpeaking }: PlayerGrid
               boxShadow: activeRing ? 'var(--glow-speaking)' : 'var(--shadow-card)',
             }}
           >
+            {isHost && p.id !== myId && (
+              <button
+                title={`Kick ${p.name}`}
+                onClick={() => socket.emit('room:kick', p.id)}
+                className="bloomm-pill"
+                style={{ position: 'absolute', top: 10, right: 10, padding: '4px 7px', color: '#fb7185' }}
+              >
+                <UserX size={13} />
+              </button>
+            )}
+
             <div
               style={{
                 width: 52,
@@ -66,10 +73,7 @@ export function PlayerGrid({ players, maxPlayers, myId, mySpeaking }: PlayerGrid
                 </span>
               )}
               {p.isConductor && (
-                <span
-                  className="bloomm-pill"
-                  style={{ padding: '3px 9px', fontSize: '0.72rem', color: 'var(--accent)' }}
-                >
+                <span className="bloomm-pill" style={{ padding: '3px 9px', fontSize: '0.72rem', color: 'var(--accent)' }}>
                   <Crown size={11} /> Conductor
                 </span>
               )}

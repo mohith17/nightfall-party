@@ -15,6 +15,7 @@ export type ConductorWhisperChannel = 'ALL' | 'MAFIA' | 'DOCTOR' | 'DETECTIVE';
 export type MafiaAction =
   | { type: 'NIGHT_TARGET'; targetId: string }
   | { type: 'DAY_VOTE'; targetId: string | null }
+  | { type: 'SKIP_DEBATE' }
   | { type: 'CONDUCTOR_WHISPER'; channel: ConductorWhisperChannel };
 
 export interface MafiaPlayerView {
@@ -22,6 +23,7 @@ export interface MafiaPlayerView {
   isAlive: boolean;
   role: MafiaRole | 'UNKNOWN';
   votesReceived: number;
+  hasVoted: boolean;
 }
 
 export interface MafiaClientView {
@@ -31,6 +33,10 @@ export interface MafiaClientView {
   isAlive: boolean;
   players: MafiaPlayerView[];
   selectedTargetId: string | null;
+  hasVotedToday: boolean;
+  debateSkipCount: number;
+  aliveCount: number;
+  hasSkippedDebate: boolean;
   detectiveReport: { targetId: string; isMafia: boolean } | null;
   morningHeadline: string | null;
   winner: 'TOWN' | 'MAFIA' | null;

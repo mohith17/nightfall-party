@@ -31,6 +31,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction>
       detectiveTarget: null,
       detectiveReports: {},
       dayVotes: {},
+      debateSkips: {},
       morningHeadline: null,
       winner: null,
       conductorChannel: 'ALL',
@@ -64,7 +65,38 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction>
       state.dayVotes[playerId] = action.targetId;
     }
 
+    if (action.type === 'SKIP_DEBATE' && state.phase === 'DAY_DEBATE') {
+      state.debateSkips[playerId] = true;
+    }
+
+    this.checkFastForward(state);
     return state;
+  }
+
+  private checkFastForward(state: InternalMafiaState): void {
+    if (state.conductorId || !state.phaseEndsAt) return;
+    const alive = Object.values(state.participants).filter((p) => p.isAlive);
+    let everyoneReady = false;
+
+    if (state.phase === 'NIGHT_MAFIA') {
+      const aliveMafia = alive.filter((p) => p.role === 'MAFIA');
+      everyoneReady = aliveMafia.length > 0 && aliveMafia.every((m) => Boolean(state.mafiaVotes[m.id]));
+    } else if (state.phase === 'NIGHT_DOCTOR') {
+      const hasDoctor = alive.some((p) => p.role === 'DOCTOR');
+      everyoneReady = hasDoctor && state.doctorTarget !== null;
+    } else if (state.phase === 'NIGHT_DETECTIVE') {
+      const hasDetective = alive.some((p) => p.role === 'DETECTIVE');
+      everyoneReady = hasDetective && state.detectiveTarget !== null;
+    } else if (state.phase === 'DAY_DEBATE') {
+      const skipCount = alive.filter((p) => state.debateSkips[p.id]).length;
+      everyoneReady = skipCount > alive.length / 2;
+    } else if (state.phase === 'DAY_VOTING') {
+      everyoneReady = alive.length > 0 && alive.every((p) => p.id in state.dayVotes);
+    }
+
+    if (everyoneReady) {
+      state.phaseEndsAt = Math.min(state.phaseEndsAt, Date.now() + 1_200);
+    }
   }
 
   async onTimerExpire(state: InternalMafiaState): Promise<InternalMafiaState> {
@@ -92,6 +124,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction>
     const nextIdx = (order.indexOf(state.phase) + 1) % order.length;
     const nextPhase = nextIdx === 0 ? 'NIGHT_MAFIA' : order[nextIdx];
     if (nextPhase === 'NIGHT_MAFIA' && state.phase === 'DAY_VOTING') state.round += 1;
+    if (nextPhase === 'DAY_DEBATE') state.debateSkips = {};
 
     state.phase = nextPhase;
     state.conductorChannel = nextPhase === 'NIGHT_MAFIA' ? 'MAFIA' : 'ALL';
@@ -113,6 +146,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction>
     const viewer = state.participants[viewerId];
     const isConductor = viewerId === state.conductorId;
     const revealAll = isConductor || state.phase === 'GAME_OVER';
+    const aliveList = Object.values(state.participants).filter((p) => p.isAlive);
 
     const voteCounts: Record<string, number> = {};
     Object.values(state.dayVotes).forEach((t) => {
@@ -132,6 +166,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction>
           isAlive: p.isAlive,
           role: canSeeRole ? p.role : 'UNKNOWN',
           votesReceived: voteCounts[p.id] ?? 0,
+          hasVoted: p.id in state.dayVotes,
         };
       }),
       selectedTargetId:
@@ -142,6 +177,10 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction>
             : state.phase === 'NIGHT_DETECTIVE' && viewer?.role === 'DETECTIVE'
               ? state.detectiveTarget
               : (state.dayVotes[viewerId] ?? null),
+      hasVotedToday: viewerId in state.dayVotes,
+      debateSkipCount: aliveList.filter((p) => state.debateSkips[p.id]).length,
+      aliveCount: aliveList.length,
+      hasSkippedDebate: Boolean(state.debateSkips[viewerId]),
       detectiveReport: state.detectiveReports[viewerId] ?? null,
       morningHeadline: state.morningHeadline,
       winner: state.winner,
@@ -150,7 +189,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction>
   }
 
   private nextDeadline(phase: MafiaPhase, conductorId: string | null): number | null {
-    if (conductorId) return null; // Human Conductor advances phases manually
+    if (conductorId) return null;
     const duration = SYSTEM_PHASE_MS[phase];
     return duration ? Date.now() + duration : null;
   }

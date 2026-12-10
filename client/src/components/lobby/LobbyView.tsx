@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bot, Check, Copy, Crown, Play, UserCheck } from 'lucide-react';
+import { Bot, Check, Copy, Crown, LogOut, Play, UserCheck } from 'lucide-react';
 import { RoomState } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
 import { PlayerGrid } from './PlayerGrid';
@@ -49,7 +49,19 @@ export function LobbyView({ room, myId, mySpeaking }: LobbyViewProps) {
           </div>
         </div>
 
-        <ThemeSwitcher current={room.theme} isHost={isHost} />
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <ThemeSwitcher current={room.theme} isHost={isHost} />
+          <button
+            onClick={() => {
+              socket.emit('room:leave');
+              window.location.reload();
+            }}
+            className="bloomm-pill"
+            style={{ color: '#fb7185' }}
+          >
+            <LogOut size={15} /> Exit Room
+          </button>
+        </div>
       </div>
 
       <div
@@ -101,7 +113,13 @@ export function LobbyView({ room, myId, mySpeaking }: LobbyViewProps) {
         )}
       </div>
 
-      <PlayerGrid players={room.players} maxPlayers={room.maxPlayers} myId={myId} mySpeaking={mySpeaking} />
+      <PlayerGrid
+        players={room.players}
+        maxPlayers={room.maxPlayers}
+        myId={myId}
+        isHost={isHost}
+        mySpeaking={mySpeaking}
+      />
     </div>
   );
 }

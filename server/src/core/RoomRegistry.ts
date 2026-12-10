@@ -23,6 +23,10 @@ export class RoomRegistry {
     return this.rooms.get(code.toUpperCase());
   }
 
+  deleteRoom(code: string): void {
+    this.rooms.delete(code.toUpperCase());
+  }
+
   private generateCode(): string {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let code = '';

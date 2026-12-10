@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Clock, Search, Skull, Trophy, Vote } from 'lucide-react';
+import { Check, CheckCircle2, Clock, FastForward, LogOut, Search, Skull, Trophy, Vote } from 'lucide-react';
 import { GamePhaseSnapshot, MafiaClientView, RoomState } from '@nightfall/shared';
 import { socket } from '../../../socket/socketClient';
 import { RoleRevealCard } from './RoleRevealCard';
 import { ConductorConsole } from './ConductorConsole';
+import { SkyArcBanner } from './SkyArcBanner';
 
 interface MafiaBoardProps {
   room: RoomState;
@@ -21,11 +22,12 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
     if (!phase.endsAt) return setSecondsLeft(null);
     const tick = () => setSecondsLeft(Math.max(0, Math.ceil((phase.endsAt! - Date.now()) / 1000)));
     tick();
-    const id = setInterval(tick, 300);
+    const id = setInterval(tick, 250);
     return () => clearInterval(id);
   }, [phase.endsAt]);
 
   const nameOf = (id: string) => room.players.find((p) => p.id === id)?.name ?? 'Unknown';
+  const isHost = Boolean(room.players.find((p) => p.id === myId)?.isHost);
 
   const formatHeadline = (raw: string | null) => {
     if (!raw) return null;
@@ -75,14 +77,35 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
           <h2 style={{ fontSize: '1.45rem', marginTop: 2 }}>{view.phase.replaceAll('_', ' ')}</h2>
         </div>
 
-        {secondsLeft !== null ? (
-          <span className="bloomm-pill" style={{ fontSize: '1rem', color: 'var(--accent)' }}>
-            <Clock size={16} /> {secondsLeft}s
-          </span>
-        ) : (
-          <span className="bloomm-pill">Conductor Paced</span>
-        )}
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          {secondsLeft !== null ? (
+            <span className="bloomm-pill" style={{ fontSize: '1rem', color: 'var(--accent)' }}>
+              <Clock size={16} /> {secondsLeft}s
+            </span>
+          ) : (
+            <span className="bloomm-pill">Conductor Paced</span>
+          )}
+
+          {(isHost || view.myRole === 'CONDUCTOR') && (
+            <button onClick={() => socket.emit('game:stop')} className="bloomm-pill" style={{ color: '#fb7185' }}>
+              Stop Game
+            </button>
+          )}
+
+          <button
+            onClick={() => {
+              socket.emit('room:leave');
+              window.location.reload();
+            }}
+            className="bloomm-pill"
+          >
+            <LogOut size={15} /> Exit
+          </button>
+        </div>
       </div>
+
+      {/* Animated Moon/Sun Sky Arc & Pookie Narrator */}
+      <SkyArcBanner phase={view.phase} myRole={view.myRole} />
 
       {/* Morning / Vote Headline */}
       {view.morningHeadline && (
@@ -124,6 +147,13 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
           <Trophy size={34} color="var(--accent)" style={{ margin: '0 auto 8px' }} />
           <h2 style={{ fontSize: '1.7rem' }}>{view.winner} WINS!</h2>
           <p style={{ color: 'var(--text-muted)', marginTop: 4 }}>All secret roles have been revealed below.</p>
+          <button
+            onClick={() => socket.emit('game:resetToLobby')}
+            className="bloomm-btn-primary"
+            style={{ marginTop: 14 }}
+          >
+            Back to Lobby
+          </button>
         </motion.div>
       )}
 
@@ -131,6 +161,34 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
       <div style={{ marginBottom: 20 }}>
         <RoleRevealCard role={view.myRole} />
       </div>
+
+      {/* Skip Debate Majority Button */}
+      {view.phase === 'DAY_DEBATE' && view.isAlive && view.myRole !== 'CONDUCTOR' && (
+        <div style={{ marginBottom: 14, display: 'flex', justifyContent: 'flex-end' }}>
+          <button
+            disabled={view.hasSkippedDebate}
+            onClick={() => socket.emit('game:action', { type: 'SKIP_DEBATE' })}
+            className={view.hasSkippedDebate ? 'bloomm-btn-primary' : 'bloomm-pill'}
+          >
+            <FastForward size={15} />
+            {view.hasSkippedDebate
+              ? `Ready to Vote (${view.debateSkipCount}/${Math.floor(view.aliveCount / 2) + 1})`
+              : `Skip Timer to Vote (${view.debateSkipCount}/${Math.floor(view.aliveCount / 2) + 1})`}
+          </button>
+        </div>
+      )}
+
+      {/* Skip Vote Button during Day Voting */}
+      {view.phase === 'DAY_VOTING' && view.isAlive && view.myRole !== 'CONDUCTOR' && (
+        <div style={{ marginBottom: 14, display: 'flex', justifyContent: 'flex-end' }}>
+          <button
+            onClick={() => socket.emit('game:action', { type: 'DAY_VOTE', targetId: null })}
+            className={view.hasVotedToday && view.selectedTargetId === null ? 'bloomm-btn-primary' : 'bloomm-pill'}
+          >
+            Skip Vote (Abstain)
+          </button>
+        </div>
+      )}
 
       {/* Player Action Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 14 }}>
@@ -159,6 +217,11 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
                     {nameOf(p.id)} {p.id === myId ? '(You)' : ''}
                   </span>
                   {!p.isAlive && <Skull size={15} color="var(--text-muted)" />}
+                  {view.phase === 'DAY_VOTING' && p.isAlive && p.hasVoted && (
+                    <span title="Voted" style={{ color: '#4ade80', display: 'inline-flex' }}>
+                      <Check size={15} />
+                    </span>
+                  )}
                 </div>
 
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4 }}>
