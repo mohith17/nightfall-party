@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Participant,
   RemoteParticipant,
@@ -18,12 +18,17 @@ export function useVoiceRoom(
 ) {
   const [isMuted, setIsMuted] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const [voiceNote, setVoiceNote] = useState('Connecting SFU...');
+  const [speakingIds, setSpeakingIds] = useState<string[]>([]);
+  const [connectedVoiceIds, setConnectedVoiceIds] = useState<string[]>([]);
+  const [voiceNote, setVoiceNote] = useState('Connecting...');
   const [sfuConnected, setSfuConnected] = useState(false);
+  const [isReconnectingVoice, setIsReconnectingVoice] = useState(false);
   const [isTestingAudio, setIsTestingAudio] = useState(false);
+  const [reconnectNonce, setReconnectNonce] = useState(0);
 
   const roomRef = useRef<Room | null>(null);
   const allowedSetRef = useRef<Set<string>>(new Set());
+  const isSpeakingRef = useRef(false);
   const loopbackCtxRef = useRef<AudioContext | null>(null);
   const loopbackStreamRef = useRef<MediaStream | null>(null);
 
@@ -31,7 +36,21 @@ export function useVoiceRoom(
     .sort()
     .join(',');
 
-  // Keep local audio element mute states synced immediately on phase changes
+  const syncParticipantRoster = useCallback(
+    (room: Room | null) => {
+      if (!room) {
+        setConnectedVoiceIds([]);
+        return;
+      }
+      const ids = new Set<string>();
+      if (room.state === 'connected') ids.add(myId);
+      room.remoteParticipants.forEach((p) => ids.add(p.identity));
+      setConnectedVoiceIds(Array.from(ids));
+    },
+    [myId]
+  );
+
+  // Sync audio element mute states immediately when phase permissions change
   useEffect(() => {
     const nextSet = new Set(allowedKey ? allowedKey.split(',') : []);
     allowedSetRef.current = nextSet;
@@ -57,7 +76,18 @@ export function useVoiceRoom(
     return () => window.removeEventListener('pointerdown', unlock);
   }, []);
 
-  // Connect to LiveKit Cloud once when entering a room (stays connected across all phases)
+  // Report speaking time every 4 seconds for Certified Yapper post-game award
+  useEffect(() => {
+    if (!inRoom) return;
+    const id = window.setInterval(() => {
+      if (isSpeakingRef.current) {
+        socket.emit('voice:reportSpeaking', 4000);
+      }
+    }, 4000);
+    return () => window.clearInterval(id);
+  }, [inRoom]);
+
+  // Connect to LiveKit Cloud SFU (and re-run when reconnectNonce increments)
   useEffect(() => {
     if (!inRoom || !roomCode) return;
     let disposed = false;
@@ -72,6 +102,7 @@ export function useVoiceRoom(
       RoomEvent.TrackSubscribed,
       (track: RemoteTrack, _pub, participant: RemoteParticipant) => {
         if (track.kind !== Track.Kind.Audio) return;
+        document.querySelectorAll(`audio[data-lk-peer="${participant.identity}"]`).forEach((n) => n.remove());
         const el = track.attach() as HTMLAudioElement;
         el.autoplay = true;
         el.setAttribute('playsinline', 'true');
@@ -79,8 +110,9 @@ export function useVoiceRoom(
         el.muted = !allowedSetRef.current.has(participant.identity);
         document.body.appendChild(el);
         void el.play().catch(() => {
-          setVoiceNote('Tap screen to enable audio');
+          setVoiceNote('Tap screen for audio');
         });
+        syncParticipantRoster(room);
       }
     );
 
@@ -88,29 +120,41 @@ export function useVoiceRoom(
       track.detach().forEach((el) => el.remove());
     });
 
+    room.on(RoomEvent.ParticipantConnected, () => syncParticipantRoster(room));
+    room.on(RoomEvent.ParticipantDisconnected, (p: RemoteParticipant) => {
+      document.querySelectorAll(`audio[data-lk-peer="${p.identity}"]`).forEach((n) => n.remove());
+      syncParticipantRoster(room);
+    });
+
     room.on(RoomEvent.ActiveSpeakersChanged, (speakers: Participant[]) => {
-      setIsSpeaking(speakers.some((s) => s.identity === myId));
+      const activeIds = speakers.map((s) => s.identity);
+      setSpeakingIds(activeIds);
+      const meTalking = activeIds.includes(myId);
+      isSpeakingRef.current = meTalking;
+      setIsSpeaking(meTalking);
     });
 
     room.on(RoomEvent.AudioPlaybackStatusChanged, () => {
-      if (!room.canPlaybackAudio) {
-        setVoiceNote('Tap screen to enable audio');
-      } else {
-        setVoiceNote('SFU Voice Live');
-      }
+      setVoiceNote(room.canPlaybackAudio ? 'Voice Live' : 'Tap screen for audio');
     });
 
-    room.on(RoomEvent.Reconnecting, () => setVoiceNote('Reconnecting voice...'));
-    room.on(RoomEvent.Reconnected, () => setVoiceNote('SFU Voice Live'));
+    room.on(RoomEvent.Reconnecting, () => setVoiceNote('Reconnecting...'));
+    room.on(RoomEvent.Reconnected, () => {
+      setVoiceNote('Voice Live');
+      syncParticipantRoster(room);
+      socket.emit('voice:resync');
+    });
     room.on(RoomEvent.Disconnected, () => {
       setSfuConnected(false);
-      setVoiceNote('Voice disconnected');
+      setConnectedVoiceIds([]);
+      setVoiceNote('Voice offline');
     });
 
     socket.emit('voice:getToken', async (res) => {
       if (disposed) return;
       if (!res.ok || !res.url || !res.token) {
-        setVoiceNote(res.error ?? 'Voice token unavailable');
+        setVoiceNote(res.error ?? 'Voice token missing');
+        setIsReconnectingVoice(false);
         return;
       }
 
@@ -122,18 +166,23 @@ export function useVoiceRoom(
         }
 
         setSfuConnected(true);
+        setIsReconnectingVoice(false);
+        syncParticipantRoster(room);
         await room.startAudio().catch(() => {});
 
         try {
           await room.localParticipant.setMicrophoneEnabled(true);
-          setVoiceNote('SFU Voice Live');
+          setVoiceNote('Voice Live');
         } catch {
-          setVoiceNote('Listen Only (No Mic)');
+          setVoiceNote('Listen Only');
         }
 
         socket.emit('voice:trackPublished');
       } catch {
-        if (!disposed) setVoiceNote('SFU connection failed');
+        if (!disposed) {
+          setVoiceNote('Voice failed');
+          setIsReconnectingVoice(false);
+        }
       }
     });
 
@@ -148,10 +197,11 @@ export function useVoiceRoom(
       void room.disconnect();
       roomRef.current = null;
       setSfuConnected(false);
+      setConnectedVoiceIds([]);
     };
-  }, [inRoom, roomCode, myId]);
+  }, [inRoom, roomCode, myId, reconnectNonce, syncParticipantRoster]);
 
-  // Enforce manual mute & phase sleep lock via LiveKit local track toggle
+  // Enforce manual mute & phase sleep lock
   useEffect(() => {
     const room = roomRef.current;
     if (!room || !sfuConnected) return;
@@ -163,6 +213,13 @@ export function useVoiceRoom(
     const next = !isMuted;
     setIsMuted(next);
     socket.emit('voice:toggleMute', next);
+  };
+
+  const reconnectVoice = () => {
+    setIsReconnectingVoice(true);
+    setVoiceNote('Resyncing...');
+    socket.emit('voice:resync');
+    setReconnectNonce((n) => n + 1);
   };
 
   const toggleTestAudio = async () => {
@@ -186,17 +243,21 @@ export function useVoiceRoom(
       loopbackStreamRef.current = stream;
       setIsTestingAudio(true);
     } catch {
-      setVoiceNote('Allow mic access first');
+      setVoiceNote('Allow mic first');
     }
   };
 
   return {
     isMuted,
     isSpeaking,
+    speakingIds,
+    connectedVoiceIds,
     voiceNote,
     sfuConnected,
+    isReconnectingVoice,
     isTestingAudio,
     toggleMute,
+    reconnectVoice,
     toggleTestAudio,
   };
 }

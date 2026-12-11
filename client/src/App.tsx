@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { useRoomSync } from './socket/useRoomSync';
 import { useVoiceRoom } from './voice/useVoiceRoom';
 import { useSystemAudioCue } from './audio/useSystemAudioCue';
@@ -6,10 +7,21 @@ import { LobbyView } from './components/lobby/LobbyView';
 import { MafiaBoard } from './components/games/mafia/MafiaBoard';
 import { VoiceDock } from './components/voice/VoiceDock';
 import { ChatAndPollDrawer } from './components/chat/ChatAndPollDrawer';
+import { PartyOverlay } from './components/party/PartyOverlay';
 
 export function App() {
   const { payload, myId, error } = useRoomSync();
+  const [chatOpen, setChatOpen] = useState(false);
+  const [lastSeenChatCount, setLastSeenChatCount] = useState(0);
+
   const inRoom = Boolean(payload?.room);
+  const chatCount = payload?.chat.length ?? 0;
+
+  useEffect(() => {
+    if (chatOpen) setLastSeenChatCount(chatCount);
+  }, [chatOpen, chatCount]);
+
+  const unreadChatCount = chatOpen ? 0 : Math.max(0, chatCount - lastSeenChatCount);
 
   const myPermissions = payload?.phase?.voiceMatrix[myId];
   const isDeafenedByPhase = Boolean(
@@ -52,7 +64,7 @@ export function App() {
       {!payload ? (
         <HomePage />
       ) : (
-        <>
+        <div style={{ paddingBottom: 'calc(146px + env(safe-area-inset-bottom))' }}>
           {payload.room.status === 'IN_GAME' && payload.phase ? (
             <MafiaBoard
               room={payload.room}
@@ -64,16 +76,42 @@ export function App() {
             <LobbyView room={payload.room} myId={myId} mySpeaking={voice.isSpeaking} />
           )}
 
+          <PartyOverlay
+            players={payload.room.players}
+            myId={myId}
+            isInGame={payload.room.status === 'IN_GAME'}
+            phaseName={payload.phase?.phaseName ?? 'LOBBY'}
+            isGhost={Boolean(myPermissions?.isGhostChannel)}
+            party={
+              payload.party ?? {
+                susVotes: {},
+                ghostOmenVotes: {},
+                ghostHauntUsed: false,
+              }
+            }
+          />
+
           <VoiceDock
+            roomCode={payload.room.code}
+            isLobby={payload.room.status === 'LOBBY'}
+            players={payload.room.players}
+            myId={myId}
+            connectedVoiceIds={voice.connectedVoiceIds}
+            speakingIds={voice.speakingIds}
             phaseLabel={payload.phase ? payload.phase.phaseName.replaceAll('_', ' ') : 'LOBBY VOICE'}
             isDeafenedByPhase={isDeafenedByPhase}
             isMuted={voice.isMuted}
             isSpeaking={voice.isSpeaking}
             voiceNote={voice.voiceNote}
             sfuConnected={voice.sfuConnected}
+            isReconnectingVoice={voice.isReconnectingVoice}
             isTestingAudio={voice.isTestingAudio}
+            unreadChatCount={unreadChatCount}
+            chatOpen={chatOpen}
             onToggleMute={voice.toggleMute}
+            onReconnectVoice={voice.reconnectVoice}
             onToggleTestAudio={() => void voice.toggleTestAudio()}
+            onToggleChat={() => setChatOpen((v) => !v)}
           />
 
           <ChatAndPollDrawer
@@ -81,8 +119,10 @@ export function App() {
             myId={myId}
             chat={payload.chat}
             poll={payload.poll}
+            isOpen={chatOpen}
+            onClose={() => setChatOpen(false)}
           />
-        </>
+        </div>
       )}
     </>
   );

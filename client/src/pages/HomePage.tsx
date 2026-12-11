@@ -39,10 +39,17 @@ const GAMES = [
   },
 ];
 
+function getInviteCodeFromUrl(): string {
+  if (typeof window === 'undefined') return '';
+  const param = new URLSearchParams(window.location.search).get('room') ?? '';
+  return param.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4);
+}
+
 export function HomePage() {
   const saved = getSavedRoom();
+  const inviteCode = getInviteCodeFromUrl();
   const [name, setName] = useState(saved.name);
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(inviteCode);
   const [selectedGame, setSelectedGame] = useState('mafia');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -70,6 +77,12 @@ export function HomePage() {
     };
   }, []);
 
+  const clearUrlInvite = () => {
+    if (window.location.search) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  };
+
   const createRoom = () => {
     if (!name.trim()) return setMsg('Enter your nickname first');
     if (!socket.connected) {
@@ -88,6 +101,7 @@ export function HomePage() {
       window.clearTimeout(timer);
       setBusy(false);
       if (res.ok && res.code) {
+        clearUrlInvite();
         saveActiveRoom(res.code, name);
       } else {
         setMsg(res.error ?? 'Could not create room');
@@ -113,6 +127,7 @@ export function HomePage() {
       window.clearTimeout(timer);
       setBusy(false);
       if (res.ok) {
+        clearUrlInvite();
         saveActiveRoom(code, name);
       } else {
         setMsg(res.error ?? 'Could not join room');
@@ -151,6 +166,22 @@ export function HomePage() {
           Up to 15 players · Phase-isolated voice · Auto refresh reconnect
         </p>
 
+        {inviteCode && (
+          <div
+            style={{
+              marginTop: 12,
+              padding: '10px 14px',
+              borderRadius: 14,
+              background: 'var(--accent-soft)',
+              color: 'var(--accent)',
+              fontSize: '0.82rem',
+              fontWeight: 700,
+            }}
+          >
+            Invited to Room <strong>{inviteCode}</strong> — type your nickname and tap Join Existing Room!
+          </div>
+        )}
+
         {!connected && (
           <div
             style={{
@@ -167,7 +198,6 @@ export function HomePage() {
           </div>
         )}
 
-        {/* Game Mode Selector */}
         <div style={{ marginTop: 20 }}>
           <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: 8 }}>
             CHOOSE GAME MODE
@@ -224,7 +254,6 @@ export function HomePage() {
           </div>
         </div>
 
-        {/* Nickname & Room Actions */}
         <div style={{ display: 'grid', gap: 12, marginTop: 20 }}>
           <input
             placeholder="Your nickname"

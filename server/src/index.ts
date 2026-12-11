@@ -115,6 +115,7 @@ io.on('connection', (socket) => {
   socket.on('poll:createCustom', ({ question, options }) => void getRoom()?.createCustomPoll(myPlayerId(), question, options));
   socket.on('poll:vote', (optionIndex) => void getRoom()?.votePoll(myPlayerId(), optionIndex));
 
+  // Voice & LiveKit Sync
   socket.on('voice:getToken', async (ack) => {
     const room = getRoom();
     if (!room) return ack({ ok: false, error: 'Not in a room' });
@@ -122,13 +123,22 @@ io.on('connection', (socket) => {
     ack(await livekit.createToken(room.state.code, myPlayerId(), player?.name ?? 'Player'));
   });
 
-  socket.on('voice:trackPublished', () => {
+  const triggerVoiceSync = () => {
     const room = getRoom();
     if (!room) return;
     void livekit.syncRoomPermissions(room.state.code, room.getVoiceMatrix());
-  });
+  };
 
+  socket.on('voice:trackPublished', triggerVoiceSync);
+  socket.on('voice:resync', triggerVoiceSync);
+  socket.on('voice:reportSpeaking', (deltaMs) => getRoom()?.recordSpeaking(myPlayerId(), deltaMs));
   socket.on('voice:toggleMute', (isMuted) => void getRoom()?.toggleMute(myPlayerId(), isMuted));
+
+  // v1.1 Party & Interactive Events
+  socket.on('party:react', (emoji) => getRoom()?.sendReaction(myPlayerId(), emoji));
+  socket.on('party:sound', (cue) => getRoom()?.triggerSoundCue(myPlayerId(), cue));
+  socket.on('party:toggleSus', (targetId) => void getRoom()?.toggleSus(myPlayerId(), targetId));
+  socket.on('party:ghostVote', (omen) => void getRoom()?.voteGhostOmen(myPlayerId(), omen));
 
   socket.on('disconnect', () => {
     const ident = getIdentity();

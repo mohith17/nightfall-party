@@ -1,6 +1,21 @@
-import { ChatMessage, ConductorMode, MafiaSettings, RoomPoll, RoomState, ThemeId } from '../contracts/room.types.js';
+import {
+  ChatMessage,
+  ConductorMode,
+  MafiaSettings,
+  RoomPoll,
+  RoomState,
+  ThemeId,
+} from '../contracts/room.types.js';
 import { GamePhaseSnapshot } from '../contracts/gameEngine.js';
-import { LiveKitTokenResponse } from '../contracts/voice.types.js';
+import {
+  GhostOmenEvent,
+  LiveKitTokenResponse,
+  MatchRecapPayload,
+  PartyStateSnapshot,
+  ReactionEvent,
+  SoundCueEvent,
+  SoundCueId,
+} from '../contracts/voice.types.js';
 
 export interface PersonalizedGamePayload {
   room: RoomState;
@@ -8,6 +23,7 @@ export interface PersonalizedGamePayload {
   gameView: unknown;
   chat: ChatMessage[];
   poll: RoomPoll | null;
+  party: PartyStateSnapshot;
 }
 
 export interface ClientToServerEvents {
@@ -42,7 +58,13 @@ export interface ClientToServerEvents {
   'poll:vote': (optionIndex: number) => void;
   'voice:getToken': (ack: (res: LiveKitTokenResponse) => void) => void;
   'voice:trackPublished': () => void;
+  'voice:resync': () => void;
+  'voice:reportSpeaking': (deltaMs: number) => void;
   'voice:toggleMute': (isMuted: boolean) => void;
+  'party:react': (emoji: string) => void;
+  'party:sound': (cue: SoundCueId) => void;
+  'party:toggleSus': (targetId: string) => void;
+  'party:ghostVote': (omen: string) => void;
 }
 
 export interface ServerToClientEvents {
@@ -50,4 +72,8 @@ export interface ServerToClientEvents {
   'room:error': (message: string) => void;
   'room:kicked': (reason: string) => void;
   'voice:matrixUpdated': () => void;
+  'party:reaction': (payload: ReactionEvent) => void;
+  'party:soundCue': (payload: SoundCueEvent) => void;
+  'party:ghostOmen': (payload: GhostOmenEvent) => void;
+  'party:recap': (payload: MatchRecapPayload) => void;
 }

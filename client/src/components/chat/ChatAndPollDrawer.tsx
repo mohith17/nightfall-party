@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { BarChart3, MessageCircle, Send, UserX, X } from 'lucide-react';
+import { BarChart2, Send, UserX, X } from 'lucide-react';
 import { ChatMessage, Player, RoomPoll } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
 
@@ -9,257 +9,243 @@ interface ChatAndPollDrawerProps {
   myId: string;
   chat: ChatMessage[];
   poll: RoomPoll | null;
+  isOpen: boolean;
+  onClose: () => void;
 }
 
-export function ChatAndPollDrawer({ players, myId, chat, poll }: ChatAndPollDrawerProps) {
-  const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<'CHAT' | 'POLLS'>('CHAT');
+export function ChatAndPollDrawer({
+  players,
+  myId,
+  chat,
+  poll,
+  isOpen,
+  onClose,
+}: ChatAndPollDrawerProps) {
   const [text, setText] = useState('');
-  const [kickTarget, setKickTarget] = useState('');
-  const [pollQuestion, setPollQuestion] = useState('');
-  const [pollOptions, setPollOptions] = useState('Yes, No');
+  const [showPollCreator, setShowPollCreator] = useState(false);
+  const [question, setQuestion] = useState('');
+  const [opt1, setOpt1] = useState('Yes');
+  const [opt2, setOpt2] = useState('No');
 
-  const sendMessage = (e: React.FormEvent) => {
+  const sendChat = (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim()) return;
     socket.emit('chat:send', text);
     setText('');
   };
 
-  const launchKick = () => {
-    if (!kickTarget) return;
-    socket.emit('poll:createKick', kickTarget);
-    setKickTarget('');
-  };
-
-  const launchCustomPoll = (e: React.FormEvent) => {
+  const createCustomPoll = (e: React.FormEvent) => {
     e.preventDefault();
-    const opts = pollOptions.split(',').map((o) => o.trim()).filter(Boolean);
-    if (!pollQuestion.trim() || opts.length < 2) return;
-    socket.emit('poll:createCustom', { question: pollQuestion, options: opts });
-    setPollQuestion('');
+    if (!question.trim() || !opt1.trim() || !opt2.trim()) return;
+    socket.emit('poll:createCustom', { question, options: [opt1, opt2] });
+    setQuestion('');
+    setShowPollCreator(false);
   };
-
-  const hasActivePoll = Boolean(poll && !poll.resolved);
 
   return (
-    <>
-      {/* Floating Chat & Vote Toggle Pill */}
-      <button
-        onClick={() => setOpen((o) => !o)}
-        className="bloomm-btn-primary"
-        style={{
-          position: 'fixed',
-          bottom: 20,
-          right: 20,
-          borderRadius: 999,
-          padding: '12px 18px',
-          zIndex: 55,
-          boxShadow: 'var(--shadow-card)',
-        }}
-      >
-        <MessageCircle size={18} />
-        Chat & Votes
-        {(chat.length > 0 || hasActivePoll) && (
-          <span
-            style={{
-              background: '#ffffff',
-              color: '#1f1b1b',
-              borderRadius: 999,
-              padding: '1px 7px',
-              fontSize: '0.75rem',
-              fontWeight: 800,
-            }}
-          >
-            {hasActivePoll ? 'POLL' : chat.length}
-          </span>
-        )}
-      </button>
-
-      {/* Slide-Up Drawer */}
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, y: 24, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 24, scale: 0.96 }}
-            className="bloomm-card"
-            style={{
-              position: 'fixed',
-              bottom: 78,
-              right: 20,
-              width: 'min(360px, calc(100vw - 40px))',
-              height: 440,
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden',
-              zIndex: 60,
-            }}
-          >
-            {/* Header Tabs */}
-            <div
-              style={{
-                padding: '12px 14px',
-                borderBottom: '1px solid var(--border-subtle)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button
-                  onClick={() => setTab('CHAT')}
-                  className={tab === 'CHAT' ? 'bloomm-btn-primary' : 'bloomm-pill'}
-                  style={{ padding: '6px 12px', fontSize: '0.8rem' }}
-                >
-                  <MessageCircle size={14} /> Chat
-                </button>
-                <button
-                  onClick={() => setTab('POLLS')}
-                  className={tab === 'POLLS' ? 'bloomm-btn-primary' : 'bloomm-pill'}
-                  style={{ padding: '6px 12px', fontSize: '0.8rem' }}
-                >
-                  <BarChart3 size={14} /> Vote & Kick
-                </button>
-              </div>
-              <button onClick={() => setOpen(false)} className="bloomm-pill" style={{ padding: 6 }}>
-                <X size={15} />
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          initial={{ y: 40, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={{ y: 40, opacity: 0 }}
+          className="bloomm-card"
+          style={{
+            position: 'fixed',
+            bottom: 'calc(104px + env(safe-area-inset-bottom))',
+            left: 12,
+            right: 12,
+            maxWidth: 440,
+            margin: '0 auto',
+            padding: 16,
+            zIndex: 60,
+            maxHeight: '62vh',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+            boxShadow: '0 14px 40px rgba(0, 0, 0, 0.18)',
+          }}
+        >
+          {/* Header */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontWeight: 800, fontSize: '0.9rem' }}>Squad Chat & Polls</span>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                onClick={() => setShowPollCreator((v) => !v)}
+                className="bloomm-pill"
+                style={{ padding: '4px 10px', fontSize: '0.72rem' }}
+              >
+                <BarChart2 size={13} /> {showPollCreator ? 'Back to Chat' : '+ Poll'}
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="bloomm-pill"
+                style={{ padding: '4px 8px' }}
+              >
+                <X size={14} />
               </button>
             </div>
+          </div>
 
-            {tab === 'CHAT' ? (
-              <>
-                <div style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {chat.length === 0 && (
-                    <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', textAlign: 'center', marginTop: 40 }}>
-                      No messages yet. Night chat is automatically isolated by role!
-                    </p>
-                  )}
-                  {chat.map((m) => (
+          {/* Active Poll Card */}
+          {poll && (
+            <div
+              style={{
+                padding: 10,
+                borderRadius: 14,
+                background: 'var(--accent-soft)',
+                border: '1px solid var(--accent)',
+                display: 'grid',
+                gap: 6,
+              }}
+            >
+              <div style={{ fontWeight: 800, fontSize: '0.82rem' }}>{poll.question}</div>
+              <div style={{ display: 'grid', gap: 5 }}>
+                {poll.options.map((opt, idx) => {
+                  const count = Object.values(poll.votes).filter((v) => v === idx).length;
+                  const myVote = poll.votes[myId] === idx;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      disabled={poll.resolved}
+                      onClick={() => socket.emit('poll:vote', idx)}
+                      className="bloomm-pill"
+                      style={{
+                        justifyContent: 'space-between',
+                        padding: '6px 10px',
+                        fontSize: '0.76rem',
+                        borderColor: myVote ? 'var(--accent)' : 'var(--border-subtle)',
+                        fontWeight: myVote ? 800 : 600,
+                      }}
+                    >
+                      <span>{opt}</span>
+                      <span>{count} votes</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {poll.resultText && (
+                <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--accent)' }}>
+                  {poll.resultText}
+                </div>
+              )}
+            </div>
+          )}
+
+          {showPollCreator ? (
+            <form onSubmit={createCustomPoll} style={{ display: 'grid', gap: 8 }}>
+              <input
+                placeholder="Poll question (e.g. Skip vote?)"
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                className="bloomm-pill"
+                style={{ width: '100%', padding: '8px 12px', cursor: 'text' }}
+              />
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input
+                  placeholder="Option 1"
+                  value={opt1}
+                  onChange={(e) => setOpt1(e.target.value)}
+                  className="bloomm-pill"
+                  style={{ flex: 1, padding: '8px 12px', cursor: 'text' }}
+                />
+                <input
+                  placeholder="Option 2"
+                  value={opt2}
+                  onChange={(e) => setOpt2(e.target.value)}
+                  className="bloomm-pill"
+                  style={{ flex: 1, padding: '8px 12px', cursor: 'text' }}
+                />
+              </div>
+              <button type="submit" className="bloomm-btn-primary" style={{ justifyContent: 'center' }}>
+                Launch Poll
+              </button>
+
+              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginTop: 4 }}>
+                VOTE TO KICK AFK PLAYER
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {players
+                  .filter((p) => p.id !== myId)
+                  .map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        socket.emit('poll:createKick', p.id);
+                        setShowPollCreator(false);
+                      }}
+                      className="bloomm-pill"
+                      style={{ fontSize: '0.72rem', padding: '4px 9px' }}
+                    >
+                      <UserX size={12} /> {p.name}
+                    </button>
+                  ))}
+              </div>
+            </form>
+          ) : (
+            <>
+              {/* Message Feed */}
+              <div
+                style={{
+                  flex: 1,
+                  overflowY: 'auto',
+                  display: 'grid',
+                  gap: 6,
+                  paddingRight: 4,
+                  minHeight: 110,
+                }}
+              >
+                {chat.length === 0 ? (
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'center', marginTop: 24 }}>
+                    No messages yet. Drop a clue or bluff!
+                  </div>
+                ) : (
+                  chat.map((m) => (
                     <div
                       key={m.id}
                       style={{
-                        background: m.senderId === myId ? 'var(--accent-soft)' : 'var(--bg-pill)',
-                        padding: '8px 12px',
-                        borderRadius: 14,
-                        fontSize: '0.86rem',
+                        fontSize: '0.8rem',
+                        padding: '6px 10px',
+                        borderRadius: 12,
+                        background:
+                          m.channel === 'MAFIA'
+                            ? 'rgba(225, 29, 72, 0.12)'
+                            : m.channel === 'GHOST'
+                              ? 'rgba(99, 102, 241, 0.12)'
+                              : 'var(--bg-pill)',
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent)' }}>
-                        <span>{m.senderName}</span>
-                        {m.channel !== 'PUBLIC' && <span>{m.channel}</span>}
-                      </div>
-                      <div style={{ marginTop: 2 }}>{m.text}</div>
+                      <span style={{ fontWeight: 800, marginRight: 6 }}>
+                        {m.channel !== 'PUBLIC' ? `[${m.channel}] ` : ''}
+                        {m.senderName}:
+                      </span>
+                      <span>{m.text}</span>
                     </div>
-                  ))}
-                </div>
-
-                <form
-                  onSubmit={sendMessage}
-                  style={{ padding: 10, borderTop: '1px solid var(--border-subtle)', display: 'flex', gap: 8 }}
-                >
-                  <input
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
-                    placeholder="Type a message..."
-                    className="bloomm-pill"
-                    style={{ flex: 1, cursor: 'text' }}
-                  />
-                  <button type="submit" className="bloomm-btn-primary" style={{ padding: '8px 14px', borderRadius: 999 }}>
-                    <Send size={15} />
-                  </button>
-                </form>
-              </>
-            ) : (
-              <div style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'grid', gap: 14, alignContent: 'start' }}>
-                {/* Live Poll Display */}
-                {poll && (
-                  <div style={{ background: 'var(--bg-pill)', padding: 12, borderRadius: 16 }}>
-                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent)' }}>
-                      STARTED BY {poll.createdBy.toUpperCase()}
-                    </div>
-                    <div style={{ fontWeight: 800, marginTop: 2 }}>{poll.question}</div>
-
-                    <div style={{ display: 'grid', gap: 6, marginTop: 10 }}>
-                      {poll.options.map((opt, idx) => {
-                        const count = Object.values(poll.votes).filter((v) => v === idx).length;
-                        const myPick = poll.votes[myId] === idx;
-                        return (
-                          <button
-                            key={idx}
-                            disabled={poll.resolved}
-                            onClick={() => socket.emit('poll:vote', idx)}
-                            className={myPick ? 'bloomm-btn-primary' : 'bloomm-pill'}
-                            style={{ justifyContent: 'space-between', width: '100%' }}
-                          >
-                            <span>{opt}</span>
-                            <span>{count}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {poll.resultText && (
-                      <div style={{ marginTop: 8, fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent)' }}>
-                        {poll.resultText}
-                      </div>
-                    )}
-                  </div>
+                  ))
                 )}
-
-                {/* Start Vote-Kick */}
-                <div style={{ background: 'var(--bg-pill)', padding: 12, borderRadius: 16 }}>
-                  <div style={{ fontWeight: 800, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <UserX size={15} color="#fb7185" /> Democratic Vote-Kick
-                  </div>
-                  <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                    <select
-                      value={kickTarget}
-                      onChange={(e) => setKickTarget(e.target.value)}
-                      className="bloomm-pill"
-                      style={{ flex: 1 }}
-                    >
-                      <option value="">Choose player...</option>
-                      {players
-                        .filter((p) => p.id !== myId)
-                        .map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                    </select>
-                    <button onClick={launchKick} className="bloomm-btn-primary" style={{ padding: '8px 12px' }}>
-                      Start
-                    </button>
-                  </div>
-                </div>
-
-                {/* Start Custom Room Poll */}
-                <form onSubmit={launchCustomPoll} style={{ background: 'var(--bg-pill)', padding: 12, borderRadius: 16, display: 'grid', gap: 8 }}>
-                  <div style={{ fontWeight: 800, fontSize: '0.85rem' }}>Create Custom Poll</div>
-                  <input
-                    placeholder="Question (e.g. Play Undercover next?)"
-                    value={pollQuestion}
-                    onChange={(e) => setPollQuestion(e.target.value)}
-                    className="bloomm-pill"
-                    style={{ width: '100%', cursor: 'text' }}
-                  />
-                  <input
-                    placeholder="Options (comma separated)"
-                    value={pollOptions}
-                    onChange={(e) => setPollOptions(e.target.value)}
-                    className="bloomm-pill"
-                    style={{ width: '100%', cursor: 'text' }}
-                  />
-                  <button type="submit" className="bloomm-btn-primary" style={{ width: '100%' }}>
-                    Launch Poll
-                  </button>
-                </form>
               </div>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </>
+
+              {/* Input */}
+              <form onSubmit={sendChat} style={{ display: 'flex', gap: 6 }}>
+                <input
+                  placeholder="Type a message..."
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  className="bloomm-pill"
+                  style={{ flex: 1, padding: '8px 12px', cursor: 'text' }}
+                />
+                <button type="submit" className="bloomm-btn-primary" style={{ padding: '8px 12px' }}>
+                  <Send size={14} />
+                </button>
+              </form>
+            </>
+          )}
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
