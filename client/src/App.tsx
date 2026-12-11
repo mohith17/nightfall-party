@@ -64,7 +64,11 @@ export function App() {
             isMuted={voice.isMuted}
             isSpeaking={voice.isSpeaking}
             voiceNote={voice.voiceNote}
+            connectedPeers={voice.connectedPeers}
+            totalPeers={voice.totalPeers}
+            isTestingAudio={voice.isTestingAudio}
             onToggleMute={voice.toggleMute}
+            onToggleTestAudio={() => void voice.toggleTestAudio()}
           />
 
           <ChatAndPollDrawer
