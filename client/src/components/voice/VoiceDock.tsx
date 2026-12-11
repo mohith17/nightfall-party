@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Check,
@@ -59,8 +59,21 @@ export function VoiceDock({
   onToggleChat,
 }: VoiceDockProps) {
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const dockRef = useRef<HTMLDivElement | null>(null);
   const connectedSet = new Set(connectedVoiceIds);
   const speakingSet = new Set(speakingIds);
+
+  useEffect(() => {
+    const el = dockRef.current;
+    if (!el) return;
+    const updateHeight = () => {
+      document.documentElement.style.setProperty('--nightfall-dock-h', `${el.offsetHeight}px`);
+    };
+    updateHeight();
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const shareInviteLink = async () => {
     const url = `${window.location.origin}/?room=${roomCode}`;
@@ -71,7 +84,7 @@ export function VoiceDock({
         await navigator.share({ title: 'Nightfall: Mafia', text, url });
         return;
       } catch {
-        // Fall back to clipboard if user cancels share sheet
+        // Fall back to clipboard
       }
     }
     await navigator.clipboard.writeText(url).catch(() => {});
@@ -81,6 +94,7 @@ export function VoiceDock({
 
   return (
     <motion.div
+      ref={dockRef}
       initial={{ y: 50, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       className="bloomm-card"
@@ -180,7 +194,6 @@ export function VoiceDock({
           flexWrap: 'wrap',
         }}
       >
-        {/* Left: Phase Pill & Silent Resync */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span
             className="bloomm-pill"
@@ -199,7 +212,7 @@ export function VoiceDock({
             type="button"
             onClick={onReconnectVoice}
             disabled={isReconnectingVoice}
-            title={`Voice status: ${voiceNote}. Tap to resync audio without refreshing page.`}
+            title={`Voice status: ${voiceNote}. Tap to resync audio.`}
             className="bloomm-pill"
             style={{ padding: '6px 10px', fontSize: '0.73rem' }}
           >
@@ -209,9 +222,7 @@ export function VoiceDock({
                 animation: isReconnectingVoice ? 'spin 0.9s linear infinite' : 'none',
               }}
             />
-            <span style={{ maxWidth: 82, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {isReconnectingVoice ? 'Syncing' : 'Resync'}
-            </span>
+            <span>{isReconnectingVoice ? 'Syncing' : 'Resync'}</span>
           </button>
 
           {isLobby && (
@@ -228,7 +239,6 @@ export function VoiceDock({
           )}
         </div>
 
-        {/* Right: Test Audio, Primary Mic Button & Chat/Votes */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
           <button
             type="button"
@@ -273,7 +283,6 @@ export function VoiceDock({
               fontWeight: 800,
               background: chatOpen ? 'var(--accent)' : 'var(--bg-pill)',
               color: chatOpen ? '#ffffff' : 'var(--text-primary)',
-              position: 'relative',
             }}
           >
             <MessageSquare size={14} />

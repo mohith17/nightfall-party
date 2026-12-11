@@ -25,11 +25,16 @@ interface FloatingBubble extends ReactionEvent {
   leftPercent: number;
 }
 
-const REACTIONS = ['🧢', '👀', '💀', '🚨', '👏'];
+const REACTIONS = ['🧢', '👀', '💀', '🚨', '👏', '🔥', '😂', '🤡'];
 const SOUNDS: { id: SoundCueId; label: string }[] = [
   { id: 'GAVEL', label: '🔨 Gavel' },
-  { id: 'BASS_DROP', label: '🥁 Drama' },
+  { id: 'DRUM_ROLL', label: '🥁 Drum Roll' },
+  { id: 'BASS_DROP', label: '🎵 Drama' },
   { id: 'CRICKETS', label: '🦗 Crickets' },
+  { id: 'SAD_TROMBONE', label: '🎺 Wah-Wah' },
+  { id: 'AIRHORN', label: '📢 Airhorn' },
+  { id: 'BOING', label: '🦘 Boing' },
+  { id: 'VINE_BOOM', label: '💥 Boom' },
 ];
 const GHOST_OMENS = ['BETRAYAL', 'LIAR', 'WATCH OUT', 'INNOCENT'];
 
@@ -85,7 +90,6 @@ export function PartyOverlay({
     };
   }, []);
 
-  // Compute Live Sus Meter & Hot-Seat Target during Day Debate
   const isDayDebate = isInGame && phaseName.startsWith('DAY');
   let hotSeatId: string | null = null;
   let maxSus = 0;
@@ -114,7 +118,7 @@ export function PartyOverlay({
           {bubbles.map((b) => (
             <motion.div
               key={b.id}
-              initial={{ y: '82vh', opacity: 0, scale: 0.7 }}
+              initial={{ y: '80vh', opacity: 0, scale: 0.7 }}
               animate={{ y: '18vh', opacity: 1, scale: 1.05 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 2.4, ease: 'easeOut' }}
@@ -145,7 +149,7 @@ export function PartyOverlay({
         </AnimatePresence>
       </div>
 
-      {/* 2. Ghost Haunt Omen Banner (Flashes on Everyone's Screen) */}
+      {/* 2. Ghost Haunt Omen Banner */}
       <AnimatePresence>
         {activeOmen && (
           <motion.div
@@ -282,33 +286,39 @@ export function PartyOverlay({
         </div>
       )}
 
-      {/* 5. Compact Floating Vibe & Soundboard Strip */}
+      {/* 5. Dynamic Vibe & Soundboard Strip (Always sits above VoiceDock) */}
       <div
         style={{
           position: 'fixed',
-          bottom: 'calc(98px + env(safe-area-inset-bottom))',
+          bottom: 'calc(var(--nightfall-dock-h, 134px) + 10px)',
           right: 12,
-          zIndex: 52,
+          left: 12,
+          maxWidth: 680,
+          margin: '0 auto',
+          zIndex: 56,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'flex-end',
           gap: 6,
+          pointerEvents: 'none',
         }}
       >
         {vibeTrayOpen && (
           <motion.div
-            initial={{ scale: 0.9, opacity: 0 }}
+            initial={{ scale: 0.92, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             className="bloomm-card"
             style={{
-              padding: '8px 10px',
+              padding: '10px 12px',
               borderRadius: 18,
               display: 'grid',
-              gap: 6,
-              boxShadow: '0 8px 24px rgba(0,0,0,0.14)',
+              gap: 8,
+              maxWidth: '100%',
+              boxShadow: '0 10px 28px rgba(0,0,0,0.16)',
+              pointerEvents: 'auto',
             }}
           >
-            <div style={{ display: 'flex', gap: 4 }}>
+            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
               {REACTIONS.map((emoji) => (
                 <button
                   key={emoji}
@@ -321,7 +331,7 @@ export function PartyOverlay({
                 </button>
               ))}
             </div>
-            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
               {SOUNDS.map((s) => (
                 <button
                   key={s.id}
@@ -348,6 +358,7 @@ export function PartyOverlay({
             boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
             background: vibeTrayOpen ? 'var(--accent)' : 'var(--bg-card)',
             color: vibeTrayOpen ? '#ffffff' : 'var(--text-primary)',
+            pointerEvents: 'auto',
           }}
         >
           <Sparkles size={14} /> {vibeTrayOpen ? 'Hide Vibes' : 'Vibes & SFX'}

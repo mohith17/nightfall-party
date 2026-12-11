@@ -4,6 +4,8 @@ import { env } from '../config/env.js';
 
 export class LiveKitVoiceManager {
   private roomService: RoomServiceClient | null = null;
+  private inFlight = new Set<string>();
+  private queuedMatrix = new Map<string, Record<string, VoicePermissions>>();
 
   constructor() {
     if (env.hasLiveKit) {
@@ -60,17 +62,37 @@ export class LiveKitVoiceManager {
     matrix: Record<string, VoicePermissions>
   ): Promise<void> {
     if (!this.roomService) return;
+    const key = roomCode.toUpperCase();
+
+    // Coalesce concurrent sync calls into a single sequential pass per room
+    if (this.inFlight.has(key)) {
+      this.queuedMatrix.set(key, matrix);
+      return;
+    }
+
+    this.inFlight.add(key);
+    try {
+      await this.applyPermissions(key, matrix);
+      while (this.queuedMatrix.has(key)) {
+        const nextMatrix = this.queuedMatrix.get(key)!;
+        this.queuedMatrix.delete(key);
+        await this.applyPermissions(key, nextMatrix);
+      }
+    } finally {
+      this.inFlight.delete(key);
+    }
+  }
+
+  private async applyPermissions(
+    roomCode: string,
+    matrix: Record<string, VoicePermissions>
+  ): Promise<void> {
+    if (!this.roomService) return;
     const lkRoom = this.toLiveKitRoomName(roomCode);
 
     try {
       const participants = await this.roomService.listParticipants(lkRoom);
       if (participants.length === 0) return;
-
-      const tracksByIdentity = new Map<string, string[]>();
-      for (const p of participants) {
-        const sids = p.tracks.map((t) => t.sid).filter(Boolean);
-        tracksByIdentity.set(p.identity, sids);
-      }
 
       await Promise.all(
         participants.map(async (p) => {
@@ -87,30 +109,6 @@ export class LiveKitVoiceManager {
               },
             })
             .catch(() => {});
-
-          const hearSet = new Set(perms.canHearFrom);
-          const allowedSids: string[] = [];
-          const blockedSids: string[] = [];
-
-          for (const [otherId, sids] of tracksByIdentity.entries()) {
-            if (otherId === p.identity || sids.length === 0) continue;
-            if (hearSet.has(otherId)) {
-              allowedSids.push(...sids);
-            } else {
-              blockedSids.push(...sids);
-            }
-          }
-
-          if (allowedSids.length > 0) {
-            await this.roomService
-              ?.updateSubscriptions(lkRoom, p.identity, allowedSids, true)
-              .catch(() => {});
-          }
-          if (blockedSids.length > 0) {
-            await this.roomService
-              ?.updateSubscriptions(lkRoom, p.identity, blockedSids, false)
-              .catch(() => {});
-          }
         })
       );
     } catch {
@@ -120,6 +118,8 @@ export class LiveKitVoiceManager {
 
   async deleteRoom(roomCode: string): Promise<void> {
     if (!this.roomService) return;
-    await this.roomService.deleteRoom(this.toLiveKitRoomName(roomCode)).catch(() => {});
+    const key = roomCode.toUpperCase();
+    this.queuedMatrix.delete(key);
+    await this.roomService.deleteRoom(this.toLiveKitRoomName(key)).catch(() => {});
   }
 }

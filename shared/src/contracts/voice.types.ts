@@ -5,7 +5,16 @@ export interface LiveKitTokenResponse {
   error?: string;
 }
 
-export type SoundCueId = 'GAVEL' | 'BASS_DROP' | 'CRICKETS' | 'GASP';
+export type SoundCueId =
+  | 'GAVEL'
+  | 'BASS_DROP'
+  | 'CRICKETS'
+  | 'GASP'
+  | 'DRUM_ROLL'
+  | 'SAD_TROMBONE'
+  | 'AIRHORN'
+  | 'BOING'
+  | 'VINE_BOOM';
 
 export interface ReactionEvent {
   id: string;
@@ -24,8 +33,8 @@ export interface GhostOmenEvent {
 }
 
 export interface PartyStateSnapshot {
-  susVotes: Record<string, string[]>; // targetPlayerId -> array of accuser playerIds
-  ghostOmenVotes: Record<string, string>; // ghostPlayerId -> chosen omen
+  susVotes: Record<string, string[]>;
+  ghostOmenVotes: Record<string, string>;
   ghostHauntUsed: boolean;
 }
 

@@ -31,7 +31,6 @@ export function ChatAndPollDrawer({
   const amIHost = players.some((p) => p.id === myId && p.isHost);
   const otherPlayers = players.filter((p) => p.id !== myId);
 
-  // Auto-scroll to newest chat message whenever messages arrive or drawer opens
   useEffect(() => {
     if (!isOpen || showPollCreator) return;
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -62,24 +61,26 @@ export function ChatAndPollDrawer({
           className="bloomm-card"
           style={{
             position: 'fixed',
-            bottom: 'calc(104px + env(safe-area-inset-bottom))',
+            bottom: 'calc(var(--nightfall-dock-h, 134px) + 12px)',
             left: 12,
             right: 12,
             maxWidth: 440,
             margin: '0 auto',
             padding: 16,
-            zIndex: 60,
-            maxHeight: '64vh',
+            zIndex: 62,
+            maxHeight: '62vh',
             display: 'flex',
             flexDirection: 'column',
             gap: 10,
+            overflowX: 'hidden',
+            boxSizing: 'border-box',
             boxShadow: '0 14px 40px rgba(0, 0, 0, 0.18)',
           }}
         >
           {/* Header */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <span style={{ fontWeight: 800, fontSize: '0.9rem' }}>Squad Chat & Controls</span>
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
               <button
                 type="button"
                 onClick={() => setShowPollCreator((v) => !v)}
@@ -124,6 +125,8 @@ export function ChatAndPollDrawer({
                       onClick={() => socket.emit('poll:vote', idx)}
                       className="bloomm-pill"
                       style={{
+                        width: '100%',
+                        boxSizing: 'border-box',
                         justifyContent: 'space-between',
                         padding: '6px 10px',
                         fontSize: '0.76rem',
@@ -146,37 +149,58 @@ export function ChatAndPollDrawer({
           )}
 
           {showPollCreator ? (
-            <div style={{ display: 'grid', gap: 10, overflowY: 'auto' }}>
+            <div style={{ display: 'grid', gap: 12, overflowY: 'auto', overflowX: 'hidden' }}>
               <form onSubmit={createCustomPoll} style={{ display: 'grid', gap: 8 }}>
                 <input
                   placeholder="Poll question (e.g. Skip vote?)"
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
                   className="bloomm-pill"
-                  style={{ width: '100%', padding: '8px 12px', cursor: 'text' }}
+                  style={{
+                    width: '100%',
+                    minWidth: 0,
+                    boxSizing: 'border-box',
+                    padding: '9px 12px',
+                    cursor: 'text',
+                  }}
                 />
-                <div style={{ display: 'flex', gap: 6 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                   <input
                     placeholder="Option 1"
                     value={opt1}
                     onChange={(e) => setOpt1(e.target.value)}
                     className="bloomm-pill"
-                    style={{ flex: 1, padding: '8px 12px', cursor: 'text' }}
+                    style={{
+                      width: '100%',
+                      minWidth: 0,
+                      boxSizing: 'border-box',
+                      padding: '9px 12px',
+                      cursor: 'text',
+                    }}
                   />
                   <input
                     placeholder="Option 2"
                     value={opt2}
                     onChange={(e) => setOpt2(e.target.value)}
                     className="bloomm-pill"
-                    style={{ flex: 1, padding: '8px 12px', cursor: 'text' }}
+                    style={{
+                      width: '100%',
+                      minWidth: 0,
+                      boxSizing: 'border-box',
+                      padding: '9px 12px',
+                      cursor: 'text',
+                    }}
                   />
                 </div>
-                <button type="submit" className="bloomm-btn-primary" style={{ justifyContent: 'center' }}>
+                <button
+                  type="submit"
+                  className="bloomm-btn-primary"
+                  style={{ width: '100%', boxSizing: 'border-box', justifyContent: 'center' }}
+                >
                   Launch Poll
                 </button>
               </form>
 
-              {/* Host-Only Transfer Crown Section */}
               {amIHost && otherPlayers.length > 0 && (
                 <div>
                   <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent)', marginBottom: 6 }}>
@@ -206,7 +230,6 @@ export function ChatAndPollDrawer({
                 </div>
               )}
 
-              {/* Kick Poll Section */}
               {otherPlayers.length > 0 && (
                 <div>
                   <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 }}>
@@ -233,11 +256,11 @@ export function ChatAndPollDrawer({
             </div>
           ) : (
             <>
-              {/* Message Feed */}
               <div
                 style={{
                   flex: 1,
                   overflowY: 'auto',
+                  overflowX: 'hidden',
                   display: 'grid',
                   gap: 6,
                   paddingRight: 4,
@@ -256,6 +279,7 @@ export function ChatAndPollDrawer({
                         fontSize: '0.8rem',
                         padding: '6px 10px',
                         borderRadius: 12,
+                        wordBreak: 'break-word',
                         background:
                           m.channel === 'MAFIA'
                             ? 'rgba(225, 29, 72, 0.12)'
@@ -275,16 +299,21 @@ export function ChatAndPollDrawer({
                 <div ref={chatEndRef} />
               </div>
 
-              {/* Input */}
               <form onSubmit={sendChat} style={{ display: 'flex', gap: 6 }}>
                 <input
                   placeholder="Type a message..."
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   className="bloomm-pill"
-                  style={{ flex: 1, padding: '8px 12px', cursor: 'text' }}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    boxSizing: 'border-box',
+                    padding: '8px 12px',
+                    cursor: 'text',
+                  }}
                 />
-                <button type="submit" className="bloomm-btn-primary" style={{ padding: '8px 12px' }}>
+                <button type="submit" className="bloomm-btn-primary" style={{ padding: '8px 12px', flexShrink: 0 }}>
                   <Send size={14} />
                 </button>
               </form>

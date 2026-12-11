@@ -24,7 +24,6 @@ export class RoomInstance {
   public state: RoomState;
   private gameState: unknown = null;
   private phaseTimer: NodeJS.Timeout | null = null;
-  private delayedVoiceTimers: NodeJS.Timeout[] = [];
   private disconnectTimers = new Map<string, NodeJS.Timeout>();
   private chatLog: ChatMessage[] = [];
   private activePoll: RoomPoll | null = null;
@@ -93,10 +92,9 @@ export class RoomInstance {
         };
       }
 
-      // Link same-role teammates when 2+ alive players share the active night stage
+      // Link 2+ Mafia or 2+ Detectives on their active night turn (Doctors stay silent for game balance)
       const roleByPhase: Record<string, string> = {
         NIGHT_MAFIA: 'MAFIA',
-        NIGHT_DOCTOR: 'DOCTOR',
         NIGHT_DETECTIVE: 'DETECTIVE',
       };
       const activeRole = roleByPhase[snap.phaseName];
@@ -161,38 +159,32 @@ export class RoomInstance {
     };
   }
 
-  private clearDelayedVoiceTimers(): void {
-    for (const t of this.delayedVoiceTimers) clearTimeout(t);
-    this.delayedVoiceTimers = [];
-  }
-
-  private scheduleDelayedVoiceResync(): void {
-    if (!this.onVoiceMatrixChanged) return;
-    this.clearDelayedVoiceTimers();
-
-    for (const delayMs of [800, 2800]) {
-      const timer = setTimeout(() => {
-        this.onVoiceMatrixChanged?.(this.state.code, this.getVoiceMatrix());
-      }, delayMs);
-      this.delayedVoiceTimers.push(timer);
-    }
-  }
-
   async addPlayer(player: Player): Promise<void> {
     return this.queue.enqueue(async () => {
+      const cleanName = player.name.trim() || 'Guest';
+      const normalized = cleanName.toLowerCase();
+
+      const nameTaken = this.state.players.some(
+        (p) => p.id !== player.id && p.name.trim().toLowerCase() === normalized
+      );
+      if (nameTaken) {
+        throw new Error(`Nickname "${cleanName}" is already taken in this lobby!`);
+      }
+
       const existing = this.state.players.find((p) => p.id === player.id);
       if (existing) {
         this.clearDisconnectTimer(player.id);
         existing.isConnected = true;
-        existing.name = player.name;
+        existing.name = cleanName;
         this.syncEngineHostShield();
-        this.broadcastSync(true, 'player-reconnected');
+        this.broadcastSync(true);
         return;
       }
+
       if (this.state.status !== 'LOBBY') throw new Error('Game already started');
       if (this.state.players.length >= this.state.maxPlayers) throw new Error('Room is full');
-      this.state.players.push(player);
-      this.broadcastSync(true, 'player-joined');
+      this.state.players.push({ ...player, name: cleanName });
+      this.broadcastSync(true);
     });
   }
 
@@ -202,7 +194,7 @@ export class RoomInstance {
       if (!player) return false;
       this.clearDisconnectTimer(playerId);
       player.isConnected = true;
-      this.broadcastSync(true, 'player-reconnected');
+      this.broadcastSync(true);
       return true;
     });
   }
@@ -241,7 +233,6 @@ export class RoomInstance {
 
       if (this.state.players.length === 0) {
         if (this.phaseTimer) clearTimeout(this.phaseTimer);
-        this.clearDelayedVoiceTimers();
         return true;
       }
 
@@ -249,7 +240,7 @@ export class RoomInstance {
         this.state.players[0].isHost = true;
         this.syncEngineHostShield();
       }
-      this.broadcastSync(true, 'player-left');
+      this.broadcastSync(true);
       return false;
     });
   }
@@ -272,7 +263,7 @@ export class RoomInstance {
       const isHost = this.state.players.some((p) => p.id === requesterId && p.isHost);
       if (!isHost || requesterId === targetId) return;
       this.performKick(targetId, 'You were removed by the host.');
-      this.broadcastSync(true, 'player-kicked');
+      this.broadcastSync(true);
     });
   }
 
@@ -299,7 +290,7 @@ export class RoomInstance {
 
   sendReaction(playerId: string, rawEmoji: string): void {
     const sender = this.state.players.find((p) => p.id === playerId);
-    const allowed = new Set(['🧢', '👀', '💀', '🚨', '👏', '🔥']);
+    const allowed = new Set(['🧢', '👀', '💀', '🚨', '👏', '🔥', '😂', '🤡']);
     if (!sender || !allowed.has(rawEmoji)) return;
 
     for (const p of this.state.players) {
@@ -316,7 +307,7 @@ export class RoomInstance {
     if (!sender) return;
     const now = Date.now();
     const lastUsed = this.soundCooldowns.get(playerId) ?? 0;
-    if (now - lastUsed < 3000) return;
+    if (now - lastUsed < 2500) return;
     this.soundCooldowns.set(playerId, now);
 
     for (const p of this.state.players) {
@@ -463,7 +454,7 @@ export class RoomInstance {
       let channel: ChatChannel = 'PUBLIC';
       if (this.state.status === 'IN_GAME' && this.gameState) {
         const snap = this.engine.getPhaseSnapshot(this.gameState);
-        const perms = snap.voiceMatrix[playerId];
+        const perms = this.getVoiceMatrix()[playerId];
         if (perms?.isGhostChannel) {
           channel = 'GHOST';
         } else if (snap.phaseName.startsWith('NIGHT_')) {
@@ -582,7 +573,7 @@ export class RoomInstance {
       this.susVotes.clear();
       this.ghostOmenVotes.clear();
       this.ghostHauntUsedThisPhase = false;
-      this.broadcastSync(true, 'lobby-reset');
+      this.broadcastSync(true);
     });
   }
 
@@ -656,7 +647,7 @@ export class RoomInstance {
       this.syncEngineHostShield();
       this.state.status = 'IN_GAME';
       this.schedulePhaseTimer();
-      this.broadcastSync(true, 'game-started');
+      this.broadcastSync(true);
     });
   }
 
@@ -665,7 +656,7 @@ export class RoomInstance {
       if (this.state.status !== 'IN_GAME') return;
       this.gameState = await this.engine.handleAction(this.gameState, playerId, action);
       this.schedulePhaseTimer();
-      this.broadcastSync(true, 'phase-updated');
+      this.broadcastSync(true);
     });
   }
 
@@ -674,7 +665,7 @@ export class RoomInstance {
       const isConductor = this.state.players.some((p) => p.id === requesterId && p.isConductor);
       if (!isConductor || this.state.status !== 'IN_GAME') return;
       this.gameState = await this.engine.onTimerExpire(this.gameState);
-      this.broadcastSync(true, 'phase-advanced');
+      this.broadcastSync(true);
     });
   }
 
@@ -687,13 +678,15 @@ export class RoomInstance {
       void this.queue.enqueue(async () => {
         this.gameState = await this.engine.onTimerExpire(this.gameState);
         this.schedulePhaseTimer();
-        this.broadcastSync(true, 'phase-timer');
+        this.broadcastSync(true);
       });
     }, delayMs);
   }
 
-  broadcastSync(notifyVoice = true, resyncReason = 'state-sync'): void {
-    const phase = this.gameState ? this.engine.getPhaseSnapshot(this.gameState) : null;
+  broadcastSync(notifyVoice = true): void {
+    const rawPhase = this.gameState ? this.engine.getPhaseSnapshot(this.gameState) : null;
+    const effectiveMatrix = this.getVoiceMatrix();
+    const phase = rawPhase ? { ...rawPhase, voiceMatrix: effectiveMatrix } : null;
 
     const currentPhaseName = phase?.phaseName ?? 'LOBBY';
     const phaseChanged = currentPhaseName !== this.lastPhaseName;
@@ -708,11 +701,9 @@ export class RoomInstance {
       }
     }
 
-    const shouldAutoResync = notifyVoice || phaseChanged;
-
-    if (shouldAutoResync && this.onVoiceMatrixChanged) {
-      this.onVoiceMatrixChanged(this.state.code, this.getVoiceMatrix());
-      this.scheduleDelayedVoiceResync();
+    const shouldSyncVoice = notifyVoice || phaseChanged;
+    if (shouldSyncVoice && this.onVoiceMatrixChanged) {
+      this.onVoiceMatrixChanged(this.state.code, effectiveMatrix);
     }
 
     const partySnapshot = this.buildPartySnapshot();
@@ -741,10 +732,7 @@ export class RoomInstance {
         poll: this.activePoll,
         party: partySnapshot,
       });
-      if (shouldAutoResync) {
-        this.io.to(player.id).emit('voice:matrixUpdated');
-        this.io.to(player.id).emit('voice:autoResync', phaseChanged ? currentPhaseName : resyncReason);
-      }
+      if (shouldSyncVoice) this.io.to(player.id).emit('voice:matrixUpdated');
     }
   }
 }

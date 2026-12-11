@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { MafiaRole, MafiaSettings } from '@nightfall/shared';
 import { MafiaParticipant } from './mafiaState.js';
 
@@ -30,8 +31,9 @@ export function dealMafiaRoles(
     deck.push('CIVILIAN');
   }
 
+  // Cryptographically uniform Fisher-Yates shuffle
   for (let i = deck.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = randomInt(0, i + 1);
     [deck[i], deck[j]] = [deck[j], deck[i]];
   }
 
