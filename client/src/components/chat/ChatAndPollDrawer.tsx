@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { BarChart2, Send, UserX, X } from 'lucide-react';
+import { BarChart2, Crown, Send, UserX, X } from 'lucide-react';
 import { ChatMessage, Player, RoomPoll } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
 
@@ -26,6 +26,16 @@ export function ChatAndPollDrawer({
   const [question, setQuestion] = useState('');
   const [opt1, setOpt1] = useState('Yes');
   const [opt2, setOpt2] = useState('No');
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  const amIHost = players.some((p) => p.id === myId && p.isHost);
+  const otherPlayers = players.filter((p) => p.id !== myId);
+
+  // Auto-scroll to newest chat message whenever messages arrive or drawer opens
+  useEffect(() => {
+    if (!isOpen || showPollCreator) return;
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [chat.length, isOpen, showPollCreator]);
 
   const sendChat = (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,7 +69,7 @@ export function ChatAndPollDrawer({
             margin: '0 auto',
             padding: 16,
             zIndex: 60,
-            maxHeight: '62vh',
+            maxHeight: '64vh',
             display: 'flex',
             flexDirection: 'column',
             gap: 10,
@@ -68,7 +78,7 @@ export function ChatAndPollDrawer({
         >
           {/* Header */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontWeight: 800, fontSize: '0.9rem' }}>Squad Chat & Polls</span>
+            <span style={{ fontWeight: 800, fontSize: '0.9rem' }}>Squad Chat & Controls</span>
             <div style={{ display: 'flex', gap: 6 }}>
               <button
                 type="button"
@@ -76,7 +86,7 @@ export function ChatAndPollDrawer({
                 className="bloomm-pill"
                 style={{ padding: '4px 10px', fontSize: '0.72rem' }}
               >
-                <BarChart2 size={13} /> {showPollCreator ? 'Back to Chat' : '+ Poll'}
+                <BarChart2 size={13} /> {showPollCreator ? 'Back to Chat' : '+ Poll / Host'}
               </button>
               <button
                 type="button"
@@ -136,56 +146,91 @@ export function ChatAndPollDrawer({
           )}
 
           {showPollCreator ? (
-            <form onSubmit={createCustomPoll} style={{ display: 'grid', gap: 8 }}>
-              <input
-                placeholder="Poll question (e.g. Skip vote?)"
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                className="bloomm-pill"
-                style={{ width: '100%', padding: '8px 12px', cursor: 'text' }}
-              />
-              <div style={{ display: 'flex', gap: 6 }}>
+            <div style={{ display: 'grid', gap: 10, overflowY: 'auto' }}>
+              <form onSubmit={createCustomPoll} style={{ display: 'grid', gap: 8 }}>
                 <input
-                  placeholder="Option 1"
-                  value={opt1}
-                  onChange={(e) => setOpt1(e.target.value)}
+                  placeholder="Poll question (e.g. Skip vote?)"
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
                   className="bloomm-pill"
-                  style={{ flex: 1, padding: '8px 12px', cursor: 'text' }}
+                  style={{ width: '100%', padding: '8px 12px', cursor: 'text' }}
                 />
-                <input
-                  placeholder="Option 2"
-                  value={opt2}
-                  onChange={(e) => setOpt2(e.target.value)}
-                  className="bloomm-pill"
-                  style={{ flex: 1, padding: '8px 12px', cursor: 'text' }}
-                />
-              </div>
-              <button type="submit" className="bloomm-btn-primary" style={{ justifyContent: 'center' }}>
-                Launch Poll
-              </button>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    placeholder="Option 1"
+                    value={opt1}
+                    onChange={(e) => setOpt1(e.target.value)}
+                    className="bloomm-pill"
+                    style={{ flex: 1, padding: '8px 12px', cursor: 'text' }}
+                  />
+                  <input
+                    placeholder="Option 2"
+                    value={opt2}
+                    onChange={(e) => setOpt2(e.target.value)}
+                    className="bloomm-pill"
+                    style={{ flex: 1, padding: '8px 12px', cursor: 'text' }}
+                  />
+                </div>
+                <button type="submit" className="bloomm-btn-primary" style={{ justifyContent: 'center' }}>
+                  Launch Poll
+                </button>
+              </form>
 
-              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginTop: 4 }}>
-                VOTE TO KICK AFK PLAYER
-              </div>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {players
-                  .filter((p) => p.id !== myId)
-                  .map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => {
-                        socket.emit('poll:createKick', p.id);
-                        setShowPollCreator(false);
-                      }}
-                      className="bloomm-pill"
-                      style={{ fontSize: '0.72rem', padding: '4px 9px' }}
-                    >
-                      <UserX size={12} /> {p.name}
-                    </button>
-                  ))}
-              </div>
-            </form>
+              {/* Host-Only Transfer Crown Section */}
+              {amIHost && otherPlayers.length > 0 && (
+                <div>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent)', marginBottom: 6 }}>
+                    👑 GIVE HOST CROWN TO
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {otherPlayers.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          socket.emit('room:transferHost', p.id);
+                          setShowPollCreator(false);
+                        }}
+                        className="bloomm-pill"
+                        style={{
+                          fontSize: '0.74rem',
+                          padding: '5px 10px',
+                          borderColor: 'var(--accent)',
+                          fontWeight: 700,
+                        }}
+                      >
+                        <Crown size={12} color="var(--accent)" /> {p.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Kick Poll Section */}
+              {otherPlayers.length > 0 && (
+                <div>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 }}>
+                    VOTE TO KICK AFK PLAYER
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {otherPlayers.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          socket.emit('poll:createKick', p.id);
+                          setShowPollCreator(false);
+                        }}
+                        className="bloomm-pill"
+                        style={{ fontSize: '0.72rem', padding: '4px 9px' }}
+                      >
+                        <UserX size={12} /> {p.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           ) : (
             <>
               {/* Message Feed */}
@@ -227,6 +272,7 @@ export function ChatAndPollDrawer({
                     </div>
                   ))
                 )}
+                <div ref={chatEndRef} />
               </div>
 
               {/* Input */}

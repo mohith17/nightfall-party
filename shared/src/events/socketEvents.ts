@@ -41,6 +41,7 @@ export interface ClientToServerEvents {
   ) => void;
   'room:leave': () => void;
   'room:kick': (targetId: string) => void;
+  'room:transferHost': (targetId: string) => void;
   'room:updateSettings': (payload: {
     conductorMode?: ConductorMode;
     theme?: ThemeId;
@@ -72,6 +73,7 @@ export interface ServerToClientEvents {
   'room:error': (message: string) => void;
   'room:kicked': (reason: string) => void;
   'voice:matrixUpdated': () => void;
+  'voice:autoResync': (reason: string) => void;
   'party:reaction': (payload: ReactionEvent) => void;
   'party:soundCue': (payload: SoundCueEvent) => void;
   'party:ghostOmen': (payload: GhostOmenEvent) => void;
