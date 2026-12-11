@@ -7,8 +7,18 @@ import { MafiaEngine } from './games/mafia/MafiaEngine.js';
 import { RoomRegistry } from './core/RoomRegistry.js';
 
 const fastify = Fastify({ logger: true });
+
+fastify.get('/', async () => ({
+  ok: true,
+  service: 'nightfall-server',
+  corsOrigin: env.clientOrigin,
+}));
+
 const io = new Server<ClientToServerEvents, ServerToClientEvents>(fastify.server, {
-  cors: { origin: env.clientOrigin },
+  cors: {
+    origin: env.clientOrigin,
+    methods: ['GET', 'POST'],
+  },
 });
 
 const gameRegistry = new GameRegistry();
@@ -99,7 +109,6 @@ io.on('connection', (socket) => {
   socket.on('poll:createCustom', ({ question, options }) => void getRoom()?.createCustomPoll(myPlayerId(), question, options));
   socket.on('poll:vote', (optionIndex) => void getRoom()?.votePoll(myPlayerId(), optionIndex));
 
-  // Phase-verified WebRTC signaling relay (zero external SFU required)
   socket.on('voice:signal', (payload) => {
     const room = getRoom();
     if (!room) return;

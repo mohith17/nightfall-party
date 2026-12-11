@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { EyeOff, Lock, Moon, Radio, ShieldCheck, Sparkles, Users } from 'lucide-react';
-import { socket } from '../socket/socketClient';
+import { EyeOff, Lock, Moon, Radio, ShieldCheck, Sparkles, Users, Wifi, WifiOff } from 'lucide-react';
+import { SERVER_URL, socket } from '../socket/socketClient';
 import { getPlayerToken, getSavedRoom, saveActiveRoom } from '../socket/playerSession';
 
 const GAMES = [
@@ -46,12 +46,46 @@ export function HomePage() {
   const [selectedGame, setSelectedGame] = useState('mafia');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [connected, setConnected] = useState(socket.connected);
+  const [connError, setConnError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onConnect = () => {
+      setConnected(true);
+      setConnError(null);
+    };
+    const onDisconnect = () => setConnected(false);
+    const onConnectError = (err: Error) => {
+      setConnected(false);
+      setConnError(err.message);
+    };
+
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
+    socket.on('connect_error', onConnectError);
+    return () => {
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
+      socket.off('connect_error', onConnectError);
+    };
+  }, []);
 
   const createRoom = () => {
     if (!name.trim()) return setMsg('Enter your nickname first');
+    if (!socket.connected) {
+      return setMsg(`Still connecting to ${SERVER_URL} — wait a few seconds if Render is waking up.`);
+    }
+
     setBusy(true);
+    setMsg('');
+    const timer = window.setTimeout(() => {
+      setBusy(false);
+      setMsg('Server timed out — refresh and try again once Server Online turns green.');
+    }, 10_000);
+
     const playerToken = getPlayerToken();
     socket.emit('room:create', { playerName: name, gameId: selectedGame, playerToken }, (res) => {
+      window.clearTimeout(timer);
       setBusy(false);
       if (res.ok && res.code) {
         saveActiveRoom(res.code, name);
@@ -63,9 +97,20 @@ export function HomePage() {
 
   const joinRoom = () => {
     if (!name.trim() || !code.trim()) return setMsg('Enter nickname and 4-letter room code');
+    if (!socket.connected) {
+      return setMsg(`Still connecting to ${SERVER_URL} — wait a few seconds if Render is waking up.`);
+    }
+
     setBusy(true);
+    setMsg('');
+    const timer = window.setTimeout(() => {
+      setBusy(false);
+      setMsg('Server timed out — check the room code and try again.');
+    }, 10_000);
+
     const playerToken = getPlayerToken();
     socket.emit('room:join', { code: code.toUpperCase(), playerName: name, playerToken }, (res) => {
+      window.clearTimeout(timer);
       setBusy(false);
       if (res.ok) {
         saveActiveRoom(code, name);
@@ -83,13 +128,44 @@ export function HomePage() {
         className="bloomm-card"
         style={{ width: '100%', maxWidth: 560, padding: 28 }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--accent)', fontWeight: 700 }}>
-          <Sparkles size={18} /> NIGHTFALL STUDIO
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--accent)', fontWeight: 700 }}>
+            <Sparkles size={18} /> NIGHTFALL STUDIO
+          </div>
+
+          <span
+            className="bloomm-pill"
+            style={{
+              fontSize: '0.74rem',
+              color: connected ? '#16a34a' : '#fb7185',
+              background: connected ? 'rgba(22, 163, 74, 0.12)' : 'rgba(251, 113, 133, 0.14)',
+            }}
+          >
+            {connected ? <Wifi size={13} /> : <WifiOff size={13} />}
+            {connected ? 'Server Online' : 'Waking Server...'}
+          </span>
         </div>
-        <h1 style={{ fontSize: '1.65rem', marginTop: 6 }}>Voice Party & Deduction Hub</h1>
+
+        <h1 style={{ fontSize: '1.65rem', marginTop: 8 }}>Voice Party & Deduction Hub</h1>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: 4 }}>
           Up to 15 players · Phase-isolated voice · Auto refresh reconnect
         </p>
+
+        {!connected && (
+          <div
+            style={{
+              marginTop: 12,
+              padding: '10px 14px',
+              borderRadius: 14,
+              background: 'var(--bg-pill)',
+              fontSize: '0.78rem',
+              color: 'var(--text-muted)',
+            }}
+          >
+            Target server: <strong>{SERVER_URL}</strong>
+            {connError ? ` (${connError})` : ' — Render free tier may take ~50s on cold start.'}
+          </div>
+        )}
 
         {/* Game Mode Selector */}
         <div style={{ marginTop: 20 }}>
@@ -159,7 +235,7 @@ export function HomePage() {
           />
 
           <button disabled={busy} onClick={createRoom} className="bloomm-btn-primary">
-            <Users size={16} /> Create Nightfall Room
+            <Users size={16} /> {busy ? 'Creating Room...' : 'Create Nightfall Room'}
           </button>
 
           <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
