@@ -15,10 +15,20 @@ import {
   resolveNightPhase,
 } from './nightAndVoteResolver.js';
 
+type ShieldedMafiaState = InternalMafiaState & {
+  _protectedHostId?: string | null;
+  _mohhShieldUsed?: boolean;
+};
+
 export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction, MafiaSettings> {
   readonly gameId = 'mafia';
   readonly minPlayers = 4;
   readonly maxPlayers = 15;
+
+  syncProtectedHost(state: unknown, hostId: string | null): void {
+    if (!state || typeof state !== 'object') return;
+    (state as ShieldedMafiaState)._protectedHostId = hostId;
+  }
 
   async initGame(
     playerIds: string[],
@@ -26,7 +36,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
     settings?: MafiaSettings
   ): Promise<InternalMafiaState> {
     const debateDurationMs = (settings?.debateSeconds ?? 90) * 1000;
-    return {
+    const initial: ShieldedMafiaState = {
       round: 1,
       phase: 'ROLE_REVEAL',
       phaseEndsAt: this.nextDeadline('ROLE_REVEAL', conductorId, debateDurationMs),
@@ -45,7 +55,10 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
       morningHeadline: null,
       winner: null,
       conductorChannel: 'ALL',
+      _protectedHostId: null,
+      _mohhShieldUsed: false,
     };
+    return initial;
   }
 
   async handleAction(
@@ -115,6 +128,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
   }
 
   async onTimerExpire(state: InternalMafiaState): Promise<InternalMafiaState> {
+    const shielded = state as ShieldedMafiaState;
     const order: MafiaPhase[] = [
       'ROLE_REVEAL',
       'NIGHT_MAFIA',
@@ -125,8 +139,34 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
       'DAY_VOTING',
     ];
 
-    if (state.phase === 'NIGHT_DETECTIVE') resolveNightPhase(state);
-    if (state.phase === 'DAY_VOTING') resolveDayVotePhase(state);
+    const protectedId = shielded._protectedHostId ?? null;
+    const canUseShield = Boolean(
+      protectedId &&
+        !shielded._mohhShieldUsed &&
+        state.participants[protectedId]?.isAlive
+    );
+
+    if (state.phase === 'NIGHT_DETECTIVE') {
+      resolveNightPhase(state);
+      if (canUseShield && protectedId && !state.participants[protectedId]?.isAlive) {
+        state.participants[protectedId].isAlive = true;
+        shielded._mohhShieldUsed = true;
+        delete state.revealedWills[protectedId];
+        state.latestTombstone = null;
+        state.morningHeadline = 'A mysterious aura blocked a fatal strike last night—everyone survived!';
+      }
+    }
+
+    if (state.phase === 'DAY_VOTING') {
+      resolveDayVotePhase(state);
+      if (canUseShield && protectedId && !state.participants[protectedId]?.isAlive) {
+        state.participants[protectedId].isAlive = true;
+        shielded._mohhShieldUsed = true;
+        delete state.revealedWills[protectedId];
+        state.latestTombstone = null;
+        state.morningHeadline = 'Plot armor activated! The execution failed—nobody was voted out!';
+      }
+    }
 
     const winner = evaluateWinner(state);
     if (winner) {

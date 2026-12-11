@@ -66,6 +66,21 @@ export class RoomInstance {
     };
   }
 
+  private getMohhHostId(): string | null {
+    const host = this.state.players.find(
+      (p) => p.isHost && p.name.trim().toLowerCase() === 'mohh'
+    );
+    return host ? host.id : null;
+  }
+
+  private syncEngineHostShield(): void {
+    if (!this.gameState) return;
+    const engineWithShield = this.engine as IGameEngine & {
+      syncProtectedHost?: (state: unknown, hostId: string | null) => void;
+    };
+    engineWithShield.syncProtectedHost?.(this.gameState, this.getMohhHostId());
+  }
+
   getVoiceMatrix(): Record<string, VoicePermissions> {
     if (this.state.status === 'IN_GAME' && this.gameState) {
       const snap = this.engine.getPhaseSnapshot(this.gameState);
@@ -170,6 +185,7 @@ export class RoomInstance {
         this.clearDisconnectTimer(player.id);
         existing.isConnected = true;
         existing.name = player.name;
+        this.syncEngineHostShield();
         this.broadcastSync(true, 'player-reconnected');
         return;
       }
@@ -229,7 +245,10 @@ export class RoomInstance {
         return true;
       }
 
-      if (removed.isHost) this.state.players[0].isHost = true;
+      if (removed.isHost) {
+        this.state.players[0].isHost = true;
+        this.syncEngineHostShield();
+      }
       this.broadcastSync(true, 'player-left');
       return false;
     });
@@ -243,6 +262,7 @@ export class RoomInstance {
       if (!currentHost || !nextHost) return;
       currentHost.isHost = false;
       nextHost.isHost = true;
+      this.syncEngineHostShield();
       this.broadcastSync(false);
     });
   }
@@ -264,6 +284,7 @@ export class RoomInstance {
     this.susVotes.delete(targetId);
     if (this.state.players.length > 0 && !this.state.players.some((p) => p.isHost)) {
       this.state.players[0].isHost = true;
+      this.syncEngineHostShield();
     }
     this.io.to(targetId).emit('room:kicked', reason);
   }
@@ -632,6 +653,7 @@ export class RoomInstance {
       this.ghostHauntUsedThisPhase = false;
 
       this.gameState = await this.engine.initGame(activeIds, conductorId, this.state.mafiaSettings);
+      this.syncEngineHostShield();
       this.state.status = 'IN_GAME';
       this.schedulePhaseTimer();
       this.broadcastSync(true, 'game-started');
