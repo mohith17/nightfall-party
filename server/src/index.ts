@@ -5,12 +5,14 @@ import { env } from './config/env.js';
 import { GameRegistry } from './games/GameRegistry.js';
 import { MafiaEngine } from './games/mafia/MafiaEngine.js';
 import { RoomRegistry } from './core/RoomRegistry.js';
+import { LiveKitVoiceManager } from './voice/LiveKitVoiceManager.js';
 
 const fastify = Fastify({ logger: true });
 
 fastify.get('/', async () => ({
   ok: true,
   service: 'nightfall-server',
+  livekitEnabled: env.hasLiveKit,
   corsOrigin: env.clientOrigin,
 }));
 
@@ -24,7 +26,10 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(fastify.server
 const gameRegistry = new GameRegistry();
 gameRegistry.register(new MafiaEngine());
 
-const roomRegistry = new RoomRegistry(gameRegistry, io);
+const livekit = new LiveKitVoiceManager();
+const roomRegistry = new RoomRegistry(gameRegistry, io, (roomCode, matrix) => {
+  void livekit.syncRoomPermissions(roomCode, matrix);
+});
 const socketToIdentity = new Map<string, { code: string; playerId: string }>();
 
 const makePlayer = (id: string, name: string, isHost: boolean): Player => ({
@@ -57,6 +62,7 @@ io.on('connection', (socket) => {
     const room = roomRegistry.getRoom(ident.code);
     if (room && (await room.removePlayer(ident.playerId))) {
       roomRegistry.deleteRoom(ident.code);
+      void livekit.deleteRoom(ident.code);
     }
   };
 
@@ -109,16 +115,17 @@ io.on('connection', (socket) => {
   socket.on('poll:createCustom', ({ question, options }) => void getRoom()?.createCustomPoll(myPlayerId(), question, options));
   socket.on('poll:vote', (optionIndex) => void getRoom()?.votePoll(myPlayerId(), optionIndex));
 
-  socket.on('voice:signal', (payload) => {
+  socket.on('voice:getToken', async (ack) => {
+    const room = getRoom();
+    if (!room) return ack({ ok: false, error: 'Not in a room' });
+    const player = room.state.players.find((p) => p.id === myPlayerId());
+    ack(await livekit.createToken(room.state.code, myPlayerId(), player?.name ?? 'Player'));
+  });
+
+  socket.on('voice:trackPublished', () => {
     const room = getRoom();
     if (!room) return;
-    const allowed = room.getAllowedSpeakersFor(payload.targetId);
-    if (!allowed.includes(myPlayerId())) return;
-    io.to(payload.targetId).emit('voice:signal', {
-      fromId: myPlayerId(),
-      description: payload.description,
-      candidate: payload.candidate,
-    });
+    void livekit.syncRoomPermissions(room.state.code, room.getVoiceMatrix());
   });
 
   socket.on('voice:toggleMute', (isMuted) => void getRoom()?.toggleMute(myPlayerId(), isMuted));
@@ -129,7 +136,10 @@ io.on('connection', (socket) => {
     if (!ident) return;
     const room = roomRegistry.getRoom(ident.code);
     if (room) {
-      room.markDisconnected(ident.playerId, () => roomRegistry.deleteRoom(ident.code));
+      room.markDisconnected(ident.playerId, () => {
+        roomRegistry.deleteRoom(ident.code);
+        void livekit.deleteRoom(ident.code);
+      });
     }
   });
 });

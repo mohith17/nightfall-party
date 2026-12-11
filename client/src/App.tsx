@@ -25,7 +25,13 @@ export function App() {
       : payload.room.players.map((p) => p.id)
     : [];
 
-  const voice = useVoiceRoom(inRoom, myId, allowedSpeakerIds, isDeafenedByPhase);
+  const voice = useVoiceRoom(
+    inRoom,
+    payload?.room.code ?? '',
+    myId,
+    allowedSpeakerIds,
+    isDeafenedByPhase
+  );
 
   useSystemAudioCue(
     payload?.phase?.audioCue,
@@ -64,8 +70,7 @@ export function App() {
             isMuted={voice.isMuted}
             isSpeaking={voice.isSpeaking}
             voiceNote={voice.voiceNote}
-            connectedPeers={voice.connectedPeers}
-            totalPeers={voice.totalPeers}
+            sfuConnected={voice.sfuConnected}
             isTestingAudio={voice.isTestingAudio}
             onToggleMute={voice.toggleMute}
             onToggleTestAudio={() => void voice.toggleTestAudio()}
