@@ -9,6 +9,8 @@ import {
   Radio,
   RefreshCw,
   Share2,
+  Video,
+  VideoOff,
   VolumeX,
 } from 'lucide-react';
 import { Player } from '@nightfall/shared';
@@ -22,7 +24,9 @@ interface VoiceDockProps {
   speakingIds: string[];
   phaseLabel: string;
   isDeafenedByPhase: boolean;
+  isNightPhase: boolean;
   isMuted: boolean;
+  isCamOn: boolean;
   isSpeaking: boolean;
   voiceNote: string;
   sfuConnected: boolean;
@@ -31,6 +35,7 @@ interface VoiceDockProps {
   unreadChatCount: number;
   chatOpen: boolean;
   onToggleMute: () => void;
+  onToggleCam: () => void;
   onReconnectVoice: () => void;
   onToggleTestAudio: () => void;
   onToggleChat: () => void;
@@ -45,7 +50,9 @@ export function VoiceDock({
   speakingIds,
   phaseLabel,
   isDeafenedByPhase,
+  isNightPhase,
   isMuted,
+  isCamOn,
   isSpeaking,
   voiceNote,
   sfuConnected,
@@ -54,6 +61,7 @@ export function VoiceDock({
   unreadChatCount,
   chatOpen,
   onToggleMute,
+  onToggleCam,
   onReconnectVoice,
   onToggleTestAudio,
   onToggleChat,
@@ -184,7 +192,7 @@ export function VoiceDock({
         })}
       </div>
 
-      {/* Row 2: Unified Phase, Mic, Resync & Chat Controls */}
+      {/* Row 2: Unified Phase, Cam, Mic, Resync & Chat Controls */}
       <div
         style={{
           display: 'flex',
@@ -194,17 +202,17 @@ export function VoiceDock({
           flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <span
             className="bloomm-pill"
             style={{
               background: 'var(--accent-soft)',
               color: 'var(--accent)',
-              padding: '6px 10px',
-              fontSize: '0.73rem',
+              padding: '6px 9px',
+              fontSize: '0.71rem',
             }}
           >
-            {isDeafenedByPhase ? <VolumeX size={14} /> : <Radio size={14} />}
+            {isDeafenedByPhase ? <VolumeX size={13} /> : <Radio size={13} />}
             {phaseLabel}
           </span>
 
@@ -214,10 +222,10 @@ export function VoiceDock({
             disabled={isReconnectingVoice}
             title={`Voice status: ${voiceNote}. Tap to resync audio.`}
             className="bloomm-pill"
-            style={{ padding: '6px 10px', fontSize: '0.73rem' }}
+            style={{ padding: '6px 9px', fontSize: '0.71rem' }}
           >
             <RefreshCw
-              size={13}
+              size={12}
               style={{
                 animation: isReconnectingVoice ? 'spin 0.9s linear infinite' : 'none',
               }}
@@ -231,29 +239,49 @@ export function VoiceDock({
               onClick={() => void shareInviteLink()}
               title="Share direct WhatsApp room link"
               className="bloomm-pill"
-              style={{ padding: '6px 10px', fontSize: '0.73rem' }}
+              style={{ padding: '6px 9px', fontSize: '0.71rem' }}
             >
-              {copiedInvite ? <Check size={13} color="#16a34a" /> : <Share2 size={13} />}
-              {copiedInvite ? 'Copied!' : 'Link'}
+              {copiedInvite ? <Check size={12} color="#16a34a" /> : <Share2 size={12} />}
+              {copiedInvite ? 'Copied' : 'Link'}
             </button>
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginLeft: 'auto' }}>
           <button
             type="button"
             onClick={onToggleTestAudio}
             title="Test your mic & speaker echo"
             className="bloomm-pill"
             style={{
-              padding: '7px 10px',
-              fontSize: '0.74rem',
+              padding: '7px 9px',
+              fontSize: '0.72rem',
               borderColor: isTestingAudio ? 'var(--accent)' : 'var(--border-subtle)',
               color: isTestingAudio ? 'var(--accent)' : 'var(--text-primary)',
             }}
           >
-            <Headphones size={14} />
+            <Headphones size={13} />
             {isTestingAudio ? 'Stop' : 'Test'}
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleCam}
+            disabled={isNightPhase}
+            title={isNightPhase ? 'Cameras auto-lock at night' : 'Toggle opt-in Face-Off Cam'}
+            className="bloomm-pill"
+            style={{
+              padding: '7px 10px',
+              fontSize: '0.73rem',
+              fontWeight: 800,
+              opacity: isNightPhase ? 0.45 : 1,
+              borderColor: isCamOn && !isNightPhase ? '#16a34a' : 'var(--border-subtle)',
+              background: isCamOn && !isNightPhase ? 'rgba(22, 163, 74, 0.14)' : 'var(--bg-pill)',
+              color: isCamOn && !isNightPhase ? '#16a34a' : 'var(--text-primary)',
+            }}
+          >
+            {isCamOn && !isNightPhase ? <Video size={14} /> : <VideoOff size={14} />}
+            Cam
           </button>
 
           <button
@@ -262,14 +290,14 @@ export function VoiceDock({
             disabled={isDeafenedByPhase}
             className="bloomm-btn-primary"
             style={{
-              padding: '7px 13px',
+              padding: '7px 12px',
               borderRadius: 999,
-              fontSize: '0.78rem',
+              fontSize: '0.75rem',
               opacity: isDeafenedByPhase ? 0.45 : 1,
               boxShadow: isSpeaking && !isMuted ? 'var(--glow-speaking)' : 'none',
             }}
           >
-            {isMuted || isDeafenedByPhase ? <MicOff size={15} /> : <Mic size={15} />}
+            {isMuted || isDeafenedByPhase ? <MicOff size={14} /> : <Mic size={14} />}
             {isDeafenedByPhase ? 'Locked' : isMuted ? 'Muted' : 'Mic Live'}
           </button>
 
@@ -278,23 +306,23 @@ export function VoiceDock({
             onClick={onToggleChat}
             className="bloomm-pill"
             style={{
-              padding: '7px 12px',
-              fontSize: '0.76rem',
+              padding: '7px 11px',
+              fontSize: '0.74rem',
               fontWeight: 800,
               background: chatOpen ? 'var(--accent)' : 'var(--bg-pill)',
               color: chatOpen ? '#ffffff' : 'var(--text-primary)',
             }}
           >
-            <MessageSquare size={14} />
+            <MessageSquare size={13} />
             Chat
             {unreadChatCount > 0 && !chatOpen && (
               <span
                 style={{
                   background: 'var(--accent)',
                   color: '#fff',
-                  fontSize: '0.65rem',
+                  fontSize: '0.64rem',
                   fontWeight: 800,
-                  padding: '1px 6px',
+                  padding: '1px 5px',
                   borderRadius: 999,
                 }}
               >

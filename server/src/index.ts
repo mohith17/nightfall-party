@@ -103,6 +103,7 @@ io.on('connection', (socket) => {
   socket.on('room:leave', () => void leaveExplicitly());
   socket.on('room:kick', (targetId) => void getRoom()?.kickPlayer(myPlayerId(), targetId));
   socket.on('room:transferHost', (targetId) => void getRoom()?.transferHost(myPlayerId(), targetId));
+  socket.on('room:setChaosMutator', (mutator) => void getRoom()?.setChaosMutator(myPlayerId(), mutator));
   socket.on('room:updateSettings', (s) => void getRoom()?.updateSettings(myPlayerId(), s));
   socket.on('room:claimConductor', () => void getRoom()?.claimConductor(myPlayerId()));
   socket.on('game:start', () => void getRoom()?.startGame(myPlayerId()).catch((e: Error) => socket.emit('room:error', e.message)));
@@ -135,11 +136,12 @@ io.on('connection', (socket) => {
   socket.on('voice:reportSpeaking', (deltaMs) => getRoom()?.recordSpeaking(myPlayerId(), deltaMs));
   socket.on('voice:toggleMute', (isMuted) => void getRoom()?.toggleMute(myPlayerId(), isMuted));
 
-  // Party & Interactive Events
+  // Party & Chaos Events
   socket.on('party:react', (emoji) => getRoom()?.sendReaction(myPlayerId(), emoji));
   socket.on('party:sound', (cue) => getRoom()?.triggerSoundCue(myPlayerId(), cue));
   socket.on('party:toggleSus', (targetId) => void getRoom()?.toggleSus(myPlayerId(), targetId));
   socket.on('party:ghostVote', (omen) => void getRoom()?.voteGhostOmen(myPlayerId(), omen));
+  socket.on('party:anonWhisper', (text) => void getRoom()?.sendAnonymousWhisper(myPlayerId(), text));
 
   socket.on('disconnect', () => {
     const ident = getIdentity();

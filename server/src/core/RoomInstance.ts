@@ -1,5 +1,7 @@
 import { Server } from 'socket.io';
 import {
+  ChaosMutatorId,
+  ChaosStateSnapshot,
   ChatChannel,
   ChatMessage,
   ClientToServerEvents,
@@ -24,11 +26,12 @@ export class RoomInstance {
   public state: RoomState;
   private gameState: unknown = null;
   private phaseTimer: NodeJS.Timeout | null = null;
+  private spotlightTimer: NodeJS.Timeout | null = null;
   private disconnectTimers = new Map<string, NodeJS.Timeout>();
   private chatLog: ChatMessage[] = [];
   private activePoll: RoomPoll | null = null;
 
-  // Party & Telemetry State
+  // Party & Chaos State
   private lastPhaseName = '';
   private recapSentForCurrentGame = false;
   private susVotes = new Map<string, Set<string>>();
@@ -37,6 +40,11 @@ export class RoomInstance {
   private ghostOmenVotes = new Map<string, string>();
   private ghostHauntUsedThisPhase = false;
   private soundCooldowns = new Map<string, number>();
+
+  private chaosMutator: ChaosMutatorId = 'NONE';
+  private spotlightIndex = 0;
+  private spotlightEndsAt: number | null = null;
+  private anonWhisperUsed = new Set<string>();
 
   constructor(
     code: string,
@@ -80,6 +88,62 @@ export class RoomInstance {
     engineWithShield.syncProtectedHost?.(this.gameState, this.getMohhHostId());
   }
 
+  private getAlivePlayerIds(): string[] {
+    if (!this.gameState) return this.state.players.map((p) => p.id);
+    return this.state.players
+      .filter((p) => {
+        const view = this.engine.sanitizeForPlayer(this.gameState, p.id) as {
+          isAlive?: boolean;
+          myRole?: string;
+        } | null;
+        return Boolean(view?.isAlive && view?.myRole !== 'CONDUCTOR');
+      })
+      .map((p) => p.id);
+  }
+
+  private getCurrentSpotlightPlayerId(): string | null {
+    if (this.chaosMutator !== 'PASS_THE_MIC' || this.state.status !== 'IN_GAME' || !this.gameState) {
+      return null;
+    }
+    const snap = this.engine.getPhaseSnapshot(this.gameState);
+    if (snap.phaseName !== 'DAY_DEBATE') return null;
+    const aliveIds = this.getAlivePlayerIds();
+    if (aliveIds.length === 0) return null;
+    return aliveIds[this.spotlightIndex % aliveIds.length];
+  }
+
+  private startSpotlightCycle(): void {
+    this.stopSpotlightCycle();
+    if (this.chaosMutator !== 'PASS_THE_MIC') return;
+    this.spotlightIndex = 0;
+    this.spotlightEndsAt = Date.now() + 15_000;
+
+    this.spotlightTimer = setInterval(() => {
+      void this.queue.enqueue(async () => {
+        if (this.state.status !== 'IN_GAME' || !this.gameState) {
+          this.stopSpotlightCycle();
+          return;
+        }
+        const snap = this.engine.getPhaseSnapshot(this.gameState);
+        if (snap.phaseName !== 'DAY_DEBATE') {
+          this.stopSpotlightCycle();
+          return;
+        }
+        this.spotlightIndex += 1;
+        this.spotlightEndsAt = Date.now() + 15_000;
+        this.broadcastSync(true);
+      });
+    }, 15_000);
+  }
+
+  private stopSpotlightCycle(): void {
+    if (this.spotlightTimer) {
+      clearInterval(this.spotlightTimer);
+      this.spotlightTimer = null;
+    }
+    this.spotlightEndsAt = null;
+  }
+
   getVoiceMatrix(): Record<string, VoicePermissions> {
     if (this.state.status === 'IN_GAME' && this.gameState) {
       const snap = this.engine.getPhaseSnapshot(this.gameState);
@@ -92,7 +156,20 @@ export class RoomInstance {
         };
       }
 
-      // Link 2+ Mafia or 2+ Detectives on their active night turn (Doctors stay silent for game balance)
+      // Pass the Mic Spotlight restriction during Day Debate
+      const spotlightId = this.getCurrentSpotlightPlayerId();
+      if (spotlightId) {
+        for (const [id, perms] of Object.entries(matrix)) {
+          if (!perms.isGhostChannel) {
+            matrix[id] = {
+              ...perms,
+              canSpeakTo: id === spotlightId ? perms.canSpeakTo : [],
+            };
+          }
+        }
+      }
+
+      // Link 2+ Mafia or 2+ Detectives on their active night turn
       const roleByPhase: Record<string, string> = {
         NIGHT_MAFIA: 'MAFIA',
         NIGHT_DETECTIVE: 'DETECTIVE',
@@ -157,6 +234,59 @@ export class RoomInstance {
       ghostOmenVotes: Object.fromEntries(this.ghostOmenVotes.entries()),
       ghostHauntUsed: this.ghostHauntUsedThisPhase,
     };
+  }
+
+  private buildChaosSnapshot(): ChaosStateSnapshot {
+    return {
+      activeMutator: this.chaosMutator,
+      spotlightPlayerId: this.getCurrentSpotlightPlayerId(),
+      spotlightEndsAt: this.spotlightEndsAt,
+      anonWhisperUsedBy: Array.from(this.anonWhisperUsed),
+    };
+  }
+
+  async setChaosMutator(requesterId: string, mutator: ChaosMutatorId): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.state.status !== 'LOBBY') return;
+      if (!this.state.players.some((p) => p.id === requesterId && p.isHost)) return;
+      const valid: ChaosMutatorId[] = [
+        'NONE',
+        'JESTER',
+        'PASS_THE_MIC',
+        'ANONYMOUS_WHISPER',
+        'KARMA_TRAP',
+      ];
+      if (!valid.includes(mutator)) return;
+      this.chaosMutator = mutator;
+      this.broadcastSync(false);
+    });
+  }
+
+  async sendAnonymousWhisper(playerId: string, rawText: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.chaosMutator !== 'ANONYMOUS_WHISPER' || this.state.status !== 'IN_GAME') return;
+      if (this.anonWhisperUsed.has(playerId)) return;
+
+      const view = this.gameState
+        ? (this.engine.sanitizeForPlayer(this.gameState, playerId) as { isAlive?: boolean } | null)
+        : null;
+      if (!view?.isAlive) return;
+
+      const text = rawText.trim().slice(0, 160);
+      if (!text) return;
+
+      this.anonWhisperUsed.add(playerId);
+      this.chatLog.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        senderId: 'ANON',
+        senderName: '🕵️ Anonymous Whisper',
+        text,
+        channel: 'PUBLIC',
+        timestamp: Date.now(),
+      });
+      if (this.chatLog.length > 80) this.chatLog.shift();
+      this.broadcastSync(false);
+    });
   }
 
   async addPlayer(player: Player): Promise<void> {
@@ -233,6 +363,7 @@ export class RoomInstance {
 
       if (this.state.players.length === 0) {
         if (this.phaseTimer) clearTimeout(this.phaseTimer);
+        this.stopSpotlightCycle();
         return true;
       }
 
@@ -380,12 +511,14 @@ export class RoomInstance {
       const view = this.engine.sanitizeForPlayer(this.gameState, p.id) as {
         myRole?: string;
         isAlive?: boolean;
+        winner?: string | null;
       } | null;
       return {
         playerId: p.id,
         playerName: p.name,
         role: view?.myRole ?? 'VILLAGER',
         isAlive: view?.isAlive ?? true,
+        winner: view?.winner ?? null,
         susCount: this.totalSusReceived.get(p.id) ?? 0,
         speakingSeconds: Math.round((this.speakingMs.get(p.id) ?? 0) / 1000),
       };
@@ -393,6 +526,7 @@ export class RoomInstance {
 
     const topYapper = [...rawPlayers].sort((a, b) => b.speakingSeconds - a.speakingSeconds)[0];
     const topSus = [...rawPlayers].sort((a, b) => b.susCount - a.susCount)[0];
+    const jesterWon = rawPlayers.some((p) => p.winner === 'JESTER');
 
     const awards: RecapPlayerAward[] = rawPlayers.map((rp) => {
       let awardTitle = 'Town Citizen';
@@ -401,6 +535,12 @@ export class RoomInstance {
       if (rp.role === 'CONDUCTOR') {
         awardTitle = 'Game Master';
         awardBadge = '👑';
+      } else if (rp.role === 'JESTER' && jesterWon) {
+        awardTitle = 'Chaos Clown';
+        awardBadge = '🃏';
+      } else if (rp.role === 'JESTER') {
+        awardTitle = 'Failed Trickster';
+        awardBadge = '🎪';
       } else if (rp.role === 'MAFIA' && rp.isAlive) {
         awardTitle = 'Master Gaslighter';
         awardBadge = '🎭';
@@ -428,15 +568,24 @@ export class RoomInstance {
       }
 
       return {
-        ...rp,
+        playerId: rp.playerId,
+        playerName: rp.playerName,
+        role: rp.role,
+        isAlive: rp.isAlive,
         awardTitle,
         awardBadge,
+        susCount: rp.susCount,
+        speakingSeconds: rp.speakingSeconds,
       };
     });
 
     const mafiaAlive = rawPlayers.some((p) => p.role === 'MAFIA' && p.isAlive);
     const payload: MatchRecapPayload = {
-      headline: mafiaAlive ? 'Mafia Controlled the Night!' : 'Town Unmasked the Syndicate!',
+      headline: jesterWon
+        ? '🃏 The Jester Tricked Everyone!'
+        : mafiaAlive
+          ? 'Mafia Controlled the Night!'
+          : 'Town Unmasked the Syndicate!',
       players: awards,
     };
 
@@ -567,12 +716,14 @@ export class RoomInstance {
       );
       if (!allowed) return;
       if (this.phaseTimer) clearTimeout(this.phaseTimer);
+      this.stopSpotlightCycle();
       this.emitMatchRecap();
       this.gameState = null;
       this.state.status = 'LOBBY';
       this.susVotes.clear();
       this.ghostOmenVotes.clear();
       this.ghostHauntUsedThisPhase = false;
+      this.anonWhisperUsed.clear();
       this.broadcastSync(true);
     });
   }
@@ -642,9 +793,17 @@ export class RoomInstance {
       this.speakingMs.clear();
       this.ghostOmenVotes.clear();
       this.ghostHauntUsedThisPhase = false;
+      this.anonWhisperUsed.clear();
+      this.stopSpotlightCycle();
 
       this.gameState = await this.engine.initGame(activeIds, conductorId, this.state.mafiaSettings);
       this.syncEngineHostShield();
+
+      const engineWithChaos = this.engine as IGameEngine & {
+        applyChaosMutator?: (state: unknown, mutator: ChaosMutatorId) => void;
+      };
+      engineWithChaos.applyChaosMutator?.(this.gameState, this.chaosMutator);
+
       this.state.status = 'IN_GAME';
       this.schedulePhaseTimer();
       this.broadcastSync(true);
@@ -685,21 +844,28 @@ export class RoomInstance {
 
   broadcastSync(notifyVoice = true): void {
     const rawPhase = this.gameState ? this.engine.getPhaseSnapshot(this.gameState) : null;
-    const effectiveMatrix = this.getVoiceMatrix();
-    const phase = rawPhase ? { ...rawPhase, voiceMatrix: effectiveMatrix } : null;
-
-    const currentPhaseName = phase?.phaseName ?? 'LOBBY';
+    const currentPhaseName = rawPhase?.phaseName ?? 'LOBBY';
     const phaseChanged = currentPhaseName !== this.lastPhaseName;
+
     if (phaseChanged) {
       this.lastPhaseName = currentPhaseName;
       this.susVotes.clear();
       this.ghostOmenVotes.clear();
       this.ghostHauntUsedThisPhase = false;
 
+      if (currentPhaseName === 'DAY_DEBATE') {
+        this.startSpotlightCycle();
+      } else {
+        this.stopSpotlightCycle();
+      }
+
       if (/OVER|WIN|END/i.test(currentPhaseName)) {
         this.emitMatchRecap();
       }
     }
+
+    const effectiveMatrix = this.getVoiceMatrix();
+    const phase = rawPhase ? { ...rawPhase, voiceMatrix: effectiveMatrix } : null;
 
     const shouldSyncVoice = notifyVoice || phaseChanged;
     if (shouldSyncVoice && this.onVoiceMatrixChanged) {
@@ -707,6 +873,7 @@ export class RoomInstance {
     }
 
     const partySnapshot = this.buildPartySnapshot();
+    const chaosSnapshot = this.buildChaosSnapshot();
 
     for (const player of this.state.players) {
       const view = this.gameState
@@ -731,6 +898,7 @@ export class RoomInstance {
         chat: visibleChat,
         poll: this.activePoll,
         party: partySnapshot,
+        chaos: chaosSnapshot,
       });
       if (shouldSyncVoice) this.io.to(player.id).emit('voice:matrixUpdated');
     }

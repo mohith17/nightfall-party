@@ -1,9 +1,12 @@
+import { randomInt } from 'node:crypto';
 import {
+  ChaosMutatorId,
   GamePhaseSnapshot,
   IGameEngine,
   MafiaAction,
   MafiaClientView,
   MafiaPhase,
+  MafiaRole,
   MafiaSettings,
 } from '@nightfall/shared';
 import { InternalMafiaState, SYSTEM_PHASE_MS } from './mafiaState.js';
@@ -15,9 +18,10 @@ import {
   resolveNightPhase,
 } from './nightAndVoteResolver.js';
 
-type ShieldedMafiaState = InternalMafiaState & {
+type ExtendedMafiaState = InternalMafiaState & {
   _protectedHostId?: string | null;
   _mohhShieldUsed?: boolean;
+  _chaosMutator?: ChaosMutatorId;
 };
 
 export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction, MafiaSettings> {
@@ -27,7 +31,21 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
 
   syncProtectedHost(state: unknown, hostId: string | null): void {
     if (!state || typeof state !== 'object') return;
-    (state as ShieldedMafiaState)._protectedHostId = hostId;
+    (state as ExtendedMafiaState)._protectedHostId = hostId;
+  }
+
+  applyChaosMutator(state: unknown, mutator: ChaosMutatorId): void {
+    if (!state || typeof state !== 'object') return;
+    const ext = state as ExtendedMafiaState;
+    ext._chaosMutator = mutator;
+
+    if (mutator === 'JESTER') {
+      const civilians = Object.values(ext.participants).filter((p) => p.role === 'CIVILIAN');
+      if (civilians.length > 0) {
+        const chosen = civilians[randomInt(0, civilians.length)];
+        chosen.role = 'JESTER' as unknown as MafiaRole;
+      }
+    }
   }
 
   async initGame(
@@ -36,7 +54,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
     settings?: MafiaSettings
   ): Promise<InternalMafiaState> {
     const debateDurationMs = (settings?.debateSeconds ?? 90) * 1000;
-    const initial: ShieldedMafiaState = {
+    const initial: ExtendedMafiaState = {
       round: 1,
       phase: 'ROLE_REVEAL',
       phaseEndsAt: this.nextDeadline('ROLE_REVEAL', conductorId, debateDurationMs),
@@ -57,6 +75,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
       conductorChannel: 'ALL',
       _protectedHostId: null,
       _mohhShieldUsed: false,
+      _chaosMutator: 'NONE',
     };
     return initial;
   }
@@ -128,7 +147,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
   }
 
   async onTimerExpire(state: InternalMafiaState): Promise<InternalMafiaState> {
-    const shielded = state as ShieldedMafiaState;
+    const ext = state as ExtendedMafiaState;
     const order: MafiaPhase[] = [
       'ROLE_REVEAL',
       'NIGHT_MAFIA',
@@ -139,10 +158,10 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
       'DAY_VOTING',
     ];
 
-    const protectedId = shielded._protectedHostId ?? null;
+    const protectedId = ext._protectedHostId ?? null;
     const canUseShield = Boolean(
       protectedId &&
-        !shielded._mohhShieldUsed &&
+        !ext._mohhShieldUsed &&
         state.participants[protectedId]?.isAlive
     );
 
@@ -150,7 +169,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
       resolveNightPhase(state);
       if (canUseShield && protectedId && !state.participants[protectedId]?.isAlive) {
         state.participants[protectedId].isAlive = true;
-        shielded._mohhShieldUsed = true;
+        ext._mohhShieldUsed = true;
         delete state.revealedWills[protectedId];
         state.latestTombstone = null;
         state.morningHeadline = 'A mysterious aura blocked a fatal strike last night—everyone survived!';
@@ -158,13 +177,60 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
     }
 
     if (state.phase === 'DAY_VOTING') {
+      const wasAlive = new Set(
+        Object.values(state.participants)
+          .filter((p) => p.isAlive)
+          .map((p) => p.id)
+      );
+      const snapshotVotes = { ...state.dayVotes };
+
       resolveDayVotePhase(state);
+
+      // Restore mohh host shield if voted out
       if (canUseShield && protectedId && !state.participants[protectedId]?.isAlive) {
         state.participants[protectedId].isAlive = true;
-        shielded._mohhShieldUsed = true;
+        ext._mohhShieldUsed = true;
         delete state.revealedWills[protectedId];
         state.latestTombstone = null;
         state.morningHeadline = 'Plot armor activated! The execution failed—nobody was voted out!';
+      }
+
+      const newlyEliminated = Object.values(state.participants).filter(
+        (p) => wasAlive.has(p.id) && !p.isAlive
+      );
+
+      // 1. Secret Jester Win Check
+      if (ext._chaosMutator === 'JESTER') {
+        const votedOutJester = newlyEliminated.find(
+          (p) => (p.role as unknown as string) === 'JESTER'
+        );
+        if (votedOutJester) {
+          state.winner = 'JESTER' as unknown as InternalMafiaState['winner'];
+          state.morningHeadline = '🃏 THE JESTER FOOLED YOU ALL! Jester wins instantly!';
+          state.phase = 'GAME_OVER';
+          state.phaseEndsAt = null;
+          return state;
+        }
+      }
+
+      // 2. Karma Trap Check (Eliminating an innocent Civilian punishes their #1 accuser)
+      if (ext._chaosMutator === 'KARMA_TRAP') {
+        const innocentVictim = newlyEliminated.find((p) => p.role === 'CIVILIAN');
+        if (innocentVictim) {
+          const firstAccuserEntry = Object.entries(snapshotVotes).find(
+            ([voterId, targetId]) =>
+              targetId === innocentVictim.id && state.participants[voterId]?.isAlive
+          );
+          if (firstAccuserEntry) {
+            const [accuserId] = firstAccuserEntry;
+            state.participants[accuserId].isAlive = false;
+            if (state.lastWills[accuserId]) {
+              state.revealedWills[accuserId] = state.lastWills[accuserId];
+            }
+            state.morningHeadline =
+              '💣 KARMA TRAP! Town voted out an innocent Civilian—and their #1 accuser was eliminated too!';
+          }
+        }
       }
     }
 

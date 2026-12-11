@@ -6,6 +6,7 @@ import { HomePage } from './pages/HomePage';
 import { LobbyView } from './components/lobby/LobbyView';
 import { MafiaBoard } from './components/games/mafia/MafiaBoard';
 import { VoiceDock } from './components/voice/VoiceDock';
+import { FaceOffCamStrip } from './components/voice/FaceOffCamStrip';
 import { ChatAndPollDrawer } from './components/chat/ChatAndPollDrawer';
 import { PartyOverlay } from './components/party/PartyOverlay';
 
@@ -23,12 +24,16 @@ export function App() {
 
   const unreadChatCount = chatOpen ? 0 : Math.max(0, chatCount - lastSeenChatCount);
 
+  const phaseName = payload?.phase?.phaseName ?? 'LOBBY';
+  const isNightPhase = Boolean(
+    payload?.room.status === 'IN_GAME' && phaseName.startsWith('NIGHT_')
+  );
+
   const myPermissions = payload?.phase?.voiceMatrix[myId];
   const isDeafenedByPhase = Boolean(
     payload?.room.status === 'IN_GAME' &&
       myPermissions &&
-      myPermissions.canSpeakTo.length === 0 &&
-      myPermissions.canHearFrom.length === 0
+      myPermissions.canSpeakTo.length === 0
   );
 
   const allowedSpeakerIds = payload
@@ -42,13 +47,42 @@ export function App() {
     payload?.room.code ?? '',
     myId,
     allowedSpeakerIds,
-    isDeafenedByPhase
+    isDeafenedByPhase,
+    isNightPhase
   );
 
   useSystemAudioCue(
     payload?.phase?.audioCue,
     payload?.room.conductorMode === 'SYSTEM'
   );
+
+  const partyState = payload?.party ?? {
+    susVotes: {},
+    ghostOmenVotes: {},
+    ghostHauntUsed: false,
+  };
+
+  const chaosState = payload?.chaos ?? {
+    activeMutator: 'NONE' as const,
+    spotlightPlayerId: null,
+    spotlightEndsAt: null,
+    anonWhisperUsedBy: [],
+  };
+
+  // Find current Hot Seat leader for Face-Off Cam ring
+  let hotSeatPlayerId: string | null = null;
+  let maxSus = 0;
+  if (payload && phaseName.startsWith('DAY')) {
+    for (const p of payload.room.players) {
+      const count = partyState.susVotes[p.id]?.length ?? 0;
+      if (count > maxSus) {
+        maxSus = count;
+        hotSeatPlayerId = p.id;
+      }
+    }
+  }
+
+  const gameViewObj = (payload?.gameView ?? {}) as { myRole?: string; isAlive?: boolean };
 
   return (
     <>
@@ -64,7 +98,16 @@ export function App() {
       {!payload ? (
         <HomePage />
       ) : (
-        <div style={{ paddingBottom: 'calc(146px + env(safe-area-inset-bottom))' }}>
+        <div style={{ paddingBottom: 'calc(150px + env(safe-area-inset-bottom))' }}>
+          <FaceOffCamStrip
+            players={payload.room.players}
+            myId={myId}
+            videoTrackMap={voice.videoTrackMap}
+            speakingIds={voice.speakingIds}
+            hotSeatPlayerId={hotSeatPlayerId}
+            isNightPhase={isNightPhase}
+          />
+
           {payload.room.status === 'IN_GAME' && payload.phase ? (
             <MafiaBoard
               room={payload.room}
@@ -80,15 +123,12 @@ export function App() {
             players={payload.room.players}
             myId={myId}
             isInGame={payload.room.status === 'IN_GAME'}
-            phaseName={payload.phase?.phaseName ?? 'LOBBY'}
+            phaseName={phaseName}
+            myRole={gameViewObj.myRole ?? 'CIVILIAN'}
+            isAlive={gameViewObj.isAlive ?? true}
             isGhost={Boolean(myPermissions?.isGhostChannel)}
-            party={
-              payload.party ?? {
-                susVotes: {},
-                ghostOmenVotes: {},
-                ghostHauntUsed: false,
-              }
-            }
+            party={partyState}
+            chaos={chaosState}
           />
 
           <VoiceDock
@@ -100,7 +140,9 @@ export function App() {
             speakingIds={voice.speakingIds}
             phaseLabel={payload.phase ? payload.phase.phaseName.replaceAll('_', ' ') : 'LOBBY VOICE'}
             isDeafenedByPhase={isDeafenedByPhase}
+            isNightPhase={isNightPhase}
             isMuted={voice.isMuted}
+            isCamOn={voice.isCamOn}
             isSpeaking={voice.isSpeaking}
             voiceNote={voice.voiceNote}
             sfuConnected={voice.sfuConnected}
@@ -109,6 +151,7 @@ export function App() {
             unreadChatCount={unreadChatCount}
             chatOpen={chatOpen}
             onToggleMute={voice.toggleMute}
+            onToggleCam={voice.toggleCam}
             onReconnectVoice={voice.reconnectVoice}
             onToggleTestAudio={() => void voice.toggleTestAudio()}
             onToggleChat={() => setChatOpen((v) => !v)}

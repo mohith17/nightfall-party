@@ -8,6 +8,8 @@ import {
 } from '../contracts/room.types.js';
 import { GamePhaseSnapshot } from '../contracts/gameEngine.js';
 import {
+  ChaosMutatorId,
+  ChaosStateSnapshot,
   GhostOmenEvent,
   LiveKitTokenResponse,
   MatchRecapPayload,
@@ -24,6 +26,7 @@ export interface PersonalizedGamePayload {
   chat: ChatMessage[];
   poll: RoomPoll | null;
   party: PartyStateSnapshot;
+  chaos: ChaosStateSnapshot;
 }
 
 export interface ClientToServerEvents {
@@ -42,6 +45,7 @@ export interface ClientToServerEvents {
   'room:leave': () => void;
   'room:kick': (targetId: string) => void;
   'room:transferHost': (targetId: string) => void;
+  'room:setChaosMutator': (mutator: ChaosMutatorId) => void;
   'room:updateSettings': (payload: {
     conductorMode?: ConductorMode;
     theme?: ThemeId;
@@ -66,6 +70,7 @@ export interface ClientToServerEvents {
   'party:sound': (cue: SoundCueId) => void;
   'party:toggleSus': (targetId: string) => void;
   'party:ghostVote': (omen: string) => void;
+  'party:anonWhisper': (text: string) => void;
 }
 
 export interface ServerToClientEvents {
@@ -73,7 +78,6 @@ export interface ServerToClientEvents {
   'room:error': (message: string) => void;
   'room:kicked': (reason: string) => void;
   'voice:matrixUpdated': () => void;
-  'voice:autoResync': (reason: string) => void;
   'party:reaction': (payload: ReactionEvent) => void;
   'party:soundCue': (payload: SoundCueEvent) => void;
   'party:ghostOmen': (payload: GhostOmenEvent) => void;

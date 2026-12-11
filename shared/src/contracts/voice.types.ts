@@ -16,6 +16,20 @@ export type SoundCueId =
   | 'BOING'
   | 'VINE_BOOM';
 
+export type ChaosMutatorId =
+  | 'NONE'
+  | 'JESTER'
+  | 'PASS_THE_MIC'
+  | 'ANONYMOUS_WHISPER'
+  | 'KARMA_TRAP';
+
+export interface ChaosStateSnapshot {
+  activeMutator: ChaosMutatorId;
+  spotlightPlayerId: string | null;
+  spotlightEndsAt: number | null;
+  anonWhisperUsedBy: string[];
+}
+
 export interface ReactionEvent {
   id: string;
   senderName: string;

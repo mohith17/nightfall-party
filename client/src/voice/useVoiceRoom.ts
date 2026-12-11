@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  LocalVideoTrack,
   Participant,
   RemoteParticipant,
   RemoteTrack,
@@ -14,12 +15,15 @@ export function useVoiceRoom(
   roomCode: string,
   myId: string,
   allowedSpeakerIds: string[],
-  isDeafenedByPhase: boolean
+  isDeafenedByPhase: boolean,
+  isNightPhase: boolean
 ) {
   const [isMuted, setIsMuted] = useState(false);
+  const [isCamOn, setIsCamOn] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [speakingIds, setSpeakingIds] = useState<string[]>([]);
   const [connectedVoiceIds, setConnectedVoiceIds] = useState<string[]>([]);
+  const [videoTrackMap, setVideoTrackMap] = useState<Record<string, Track>>({});
   const [voiceNote, setVoiceNote] = useState('Connecting...');
   const [sfuConnected, setSfuConnected] = useState(false);
   const [isReconnectingVoice, setIsReconnectingVoice] = useState(false);
@@ -30,12 +34,16 @@ export function useVoiceRoom(
   const allowedSetRef = useRef<Set<string>>(new Set());
   const isMutedRef = useRef(isMuted);
   const isDeafenedRef = useRef(isDeafenedByPhase);
+  const isCamOnRef = useRef(isCamOn);
+  const isNightRef = useRef(isNightPhase);
   const isSpeakingRef = useRef(false);
   const loopbackCtxRef = useRef<AudioContext | null>(null);
   const loopbackStreamRef = useRef<MediaStream | null>(null);
 
   isMutedRef.current = isMuted;
   isDeafenedRef.current = isDeafenedByPhase;
+  isCamOnRef.current = isCamOn;
+  isNightRef.current = isNightPhase;
 
   const allowedKey = Array.from(new Set(allowedSpeakerIds.filter((id) => id && id !== myId)))
     .sort()
@@ -82,7 +90,7 @@ export function useVoiceRoom(
     return () => window.removeEventListener('pointerdown', unlock);
   }, []);
 
-  // Report speaking time every 4 seconds for Certified Yapper post-game award
+  // Report speaking time every 4 seconds
   useEffect(() => {
     if (!inRoom) return;
     const id = window.setInterval(() => {
@@ -93,7 +101,7 @@ export function useVoiceRoom(
     return () => window.clearInterval(id);
   }, [inRoom]);
 
-  // Connect to LiveKit Cloud SFU with autoSubscribe: true for zero-delay phase transitions
+  // Connect to LiveKit Cloud SFU
   useEffect(() => {
     if (!inRoom || !roomCode) return;
     let disposed = false;
@@ -107,28 +115,62 @@ export function useVoiceRoom(
     room.on(
       RoomEvent.TrackSubscribed,
       (track: RemoteTrack, _pub, participant: RemoteParticipant) => {
-        if (track.kind !== Track.Kind.Audio) return;
-        document.querySelectorAll(`audio[data-lk-peer="${participant.identity}"]`).forEach((n) => n.remove());
-        const el = track.attach() as HTMLAudioElement;
-        el.autoplay = true;
-        el.setAttribute('playsinline', 'true');
-        el.dataset.lkPeer = participant.identity;
-        el.muted = !allowedSetRef.current.has(participant.identity);
-        document.body.appendChild(el);
-        void el.play().catch(() => {
-          setVoiceNote('Tap screen for audio');
-        });
-        syncParticipantRoster(room);
+        if (track.kind === Track.Kind.Audio) {
+          document.querySelectorAll(`audio[data-lk-peer="${participant.identity}"]`).forEach((n) => n.remove());
+          const el = track.attach() as HTMLAudioElement;
+          el.autoplay = true;
+          el.setAttribute('playsinline', 'true');
+          el.dataset.lkPeer = participant.identity;
+          el.muted = !allowedSetRef.current.has(participant.identity);
+          document.body.appendChild(el);
+          void el.play().catch(() => {
+            setVoiceNote('Tap screen for audio');
+          });
+          syncParticipantRoster(room);
+        } else if (track.kind === Track.Kind.Video) {
+          setVideoTrackMap((prev) => ({ ...prev, [participant.identity]: track }));
+        }
       }
     );
 
-    room.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => {
-      track.detach().forEach((el) => el.remove());
+    room.on(
+      RoomEvent.TrackUnsubscribed,
+      (track: RemoteTrack, _pub, participant: RemoteParticipant) => {
+        track.detach().forEach((el) => el.remove());
+        if (track.kind === Track.Kind.Video) {
+          setVideoTrackMap((prev) => {
+            const next = { ...prev };
+            delete next[participant.identity];
+            return next;
+          });
+        }
+      }
+    );
+
+    room.on(RoomEvent.LocalTrackPublished, (pub) => {
+      if (pub.kind === Track.Kind.Video && pub.videoTrack) {
+        setVideoTrackMap((prev) => ({ ...prev, [myId]: pub.videoTrack as LocalVideoTrack }));
+      }
+    });
+
+    room.on(RoomEvent.LocalTrackUnpublished, (pub) => {
+      if (pub.kind === Track.Kind.Video) {
+        setVideoTrackMap((prev) => {
+          const next = { ...prev };
+          delete next[myId];
+          return next;
+        });
+      }
     });
 
     room.on(RoomEvent.ParticipantConnected, () => syncParticipantRoster(room));
     room.on(RoomEvent.ParticipantDisconnected, (p: RemoteParticipant) => {
       document.querySelectorAll(`audio[data-lk-peer="${p.identity}"]`).forEach((n) => n.remove());
+      setVideoTrackMap((prev) => {
+        const next = { ...prev };
+        delete next[p.identity];
+        return next;
+      });
       syncParticipantRoster(room);
     });
 
@@ -152,6 +194,7 @@ export function useVoiceRoom(
     room.on(RoomEvent.Disconnected, () => {
       setSfuConnected(false);
       setConnectedVoiceIds([]);
+      setVideoTrackMap({});
       setVoiceNote('Voice offline');
     });
 
@@ -183,6 +226,10 @@ export function useVoiceRoom(
           setVoiceNote('Listen Only');
         }
 
+        if (isCamOnRef.current && !isNightRef.current) {
+          await room.localParticipant.setCameraEnabled(true).catch(() => {});
+        }
+
         socket.emit('voice:trackPublished');
       } catch {
         if (!disposed) {
@@ -204,10 +251,11 @@ export function useVoiceRoom(
       roomRef.current = null;
       setSfuConnected(false);
       setConnectedVoiceIds([]);
+      setVideoTrackMap({});
     };
   }, [inRoom, roomCode, myId, reconnectNonce, syncParticipantRoster]);
 
-  // Enforce manual mute & phase sleep lock
+  // Enforce manual mute & phase sleep lock on Mic
   useEffect(() => {
     const room = roomRef.current;
     if (!room || !sfuConnected) return;
@@ -215,10 +263,44 @@ export function useVoiceRoom(
     void room.localParticipant.setMicrophoneEnabled(shouldTransmit).catch(() => {});
   }, [isMuted, isDeafenedByPhase, sfuConnected]);
 
+  // Enforce opt-in Cam & auto-cutoff when Night falls
+  useEffect(() => {
+    const room = roomRef.current;
+    if (!room || !sfuConnected) return;
+    const shouldShowCam = isCamOn && !isNightPhase;
+    void room.localParticipant
+      .setCameraEnabled(shouldShowCam)
+      .then(() => {
+        if (shouldShowCam && room.localParticipant.videoTrackPublications.size > 0) {
+          const firstPub = Array.from(room.localParticipant.videoTrackPublications.values())[0];
+          if (firstPub?.videoTrack) {
+            setVideoTrackMap((prev) => ({ ...prev, [myId]: firstPub.videoTrack as LocalVideoTrack }));
+          }
+        } else {
+          setVideoTrackMap((prev) => {
+            const next = { ...prev };
+            delete next[myId];
+            return next;
+          });
+        }
+      })
+      .catch(() => {
+        if (shouldShowCam) {
+          setIsCamOn(false);
+          setVoiceNote('Allow camera access');
+        }
+      });
+  }, [isCamOn, isNightPhase, sfuConnected, myId]);
+
   const toggleMute = () => {
     const next = !isMuted;
     setIsMuted(next);
     socket.emit('voice:toggleMute', next);
+  };
+
+  const toggleCam = () => {
+    if (isNightPhase) return;
+    setIsCamOn((prev) => !prev);
   };
 
   const reconnectVoice = () => {
@@ -255,14 +337,17 @@ export function useVoiceRoom(
 
   return {
     isMuted,
+    isCamOn,
     isSpeaking,
     speakingIds,
     connectedVoiceIds,
+    videoTrackMap,
     voiceNote,
     sfuConnected,
     isReconnectingVoice,
     isTestingAudio,
     toggleMute,
+    toggleCam,
     reconnectVoice,
     toggleTestAudio,
   };
