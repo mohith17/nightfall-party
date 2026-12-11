@@ -4,6 +4,7 @@ import { ClientToServerEvents, Player, ServerToClientEvents } from '@nightfall/s
 import { env } from './config/env.js';
 import { GameRegistry } from './games/GameRegistry.js';
 import { MafiaEngine } from './games/mafia/MafiaEngine.js';
+import { UndercoverEngine } from './games/undercover/UndercoverEngine.js';
 import { RoomRegistry } from './core/RoomRegistry.js';
 import { LiveKitVoiceManager } from './voice/LiveKitVoiceManager.js';
 
@@ -25,6 +26,7 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(fastify.server
 
 const gameRegistry = new GameRegistry();
 gameRegistry.register(new MafiaEngine());
+gameRegistry.register(new UndercoverEngine());
 
 const livekit = new LiveKitVoiceManager();
 const roomRegistry = new RoomRegistry(gameRegistry, io, (roomCode, matrix) => {

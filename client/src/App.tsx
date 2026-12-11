@@ -5,6 +5,7 @@ import { useSystemAudioCue } from './audio/useSystemAudioCue';
 import { HomePage } from './pages/HomePage';
 import { LobbyView } from './components/lobby/LobbyView';
 import { MafiaBoard } from './components/games/mafia/MafiaBoard';
+import { UndercoverBoard } from './components/games/undercover/UndercoverBoard';
 import { VoiceDock } from './components/voice/VoiceDock';
 import { FaceOffCamStrip } from './components/voice/FaceOffCamStrip';
 import { ChatAndPollDrawer } from './components/chat/ChatAndPollDrawer';
@@ -109,12 +110,21 @@ export function App() {
           />
 
           {payload.room.status === 'IN_GAME' && payload.phase ? (
+            payload.room.gameId === 'undercover' ? (
+            <UndercoverBoard
+              room={payload.room}
+              phase={payload.phase}
+              gameView={payload.gameView}
+              myId={myId}
+            />
+          ) : (
             <MafiaBoard
               room={payload.room}
               phase={payload.phase}
               gameView={payload.gameView}
               myId={myId}
             />
+            )
           ) : (
             <LobbyView room={payload.room} myId={myId} mySpeaking={voice.isSpeaking} />
           )}

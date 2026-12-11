@@ -28,10 +28,10 @@ const GAMES = [
   {
     id: 'undercover',
     title: 'Undercover: Word Bluff',
-    tag: 'COMING SOON',
-    desc: 'Spot who got the odd secret word in 1-sentence clues.',
+    tag: 'PLAYABLE NOW',
+    desc: 'Spot who got the odd secret word in 1-sentence voice clues.',
     icon: <EyeOff size={20} />,
-    available: false,
+    available: true,
   },
   {
     id: 'avalon',
@@ -96,8 +96,11 @@ export function HomePage() {
     }
   };
 
+  const selectedGameObj = GAMES.find((g) => g.id === selectedGame) ?? GAMES[0];
+
   const createRoom = () => {
     if (!name.trim()) return setMsg('Enter your nickname first');
+    if (!selectedGameObj.available) return;
     if (!socket.connected) {
       return setMsg(`Still connecting to ${SERVER_URL} — wait a few seconds if Render is waking up.`);
     }
@@ -176,7 +179,7 @@ export function HomePage() {
           </span>
         </div>
 
-        <h1 style={{ fontSize: '1.65rem', marginTop: 8 }}>Voice Party &amp; Deduction Hub</h1>
+        <h1 style={{ fontSize: '1.65rem', marginTop: 8 }}>Voice Party & Deduction Hub</h1>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: 4 }}>
           Up to 15 players · Phase-isolated voice · Auto refresh reconnect
         </p>
@@ -230,7 +233,7 @@ export function HomePage() {
                 color: 'var(--accent)',
               }}
             >
-              <BookOpen size={13} /> How to Play &amp; Rules
+              <BookOpen size={13} /> How to Play & Rules
             </button>
           </div>
 
@@ -241,11 +244,10 @@ export function HomePage() {
                 <div
                   key={g.id}
                   onClick={() => {
+                    setSelectedGame(g.id);
                     if (g.available) {
-                      setSelectedGame(g.id);
                       setMsg('');
                     } else {
-                      setSelectedGame(g.id);
                       setMsg(`${g.title} is coming soon! Tap "How to Play & Rules" to preview it.`);
                     }
                   }}
@@ -296,17 +298,17 @@ export function HomePage() {
           />
 
           <button
-            disabled={busy || selectedGame !== 'mafia'}
+            disabled={busy || !selectedGameObj.available}
             onClick={createRoom}
             className="bloomm-btn-primary"
-            style={{ opacity: selectedGame !== 'mafia' ? 0.55 : 1 }}
+            style={{ opacity: !selectedGameObj.available ? 0.55 : 1 }}
           >
             <Users size={16} />{' '}
-            {selectedGame !== 'mafia'
-              ? 'Select Nightfall: Mafia to Host'
+            {!selectedGameObj.available
+              ? `Select Mafia or Undercover to Host`
               : busy
                 ? 'Creating Room...'
-                : 'Create Nightfall Room'}
+                : `Create ${selectedGameObj.title.split(':')[0]} Room`}
           </button>
 
           <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
@@ -372,7 +374,6 @@ export function HomePage() {
 
               {activeRuleGame.id === 'mafia' ? (
                 <>
-                  {/* 1. Visual Loop Diagram */}
                   <div style={{ padding: 12, borderRadius: 16, background: 'var(--bg-pill)' }}>
                     <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: 8 }}>
                       🔄 HOW EVERY ROUND FLOWS (4–15 PLAYERS)
@@ -386,17 +387,16 @@ export function HomePage() {
                       <span>→</span>
                       <span className="bloomm-pill" style={{ padding: '4px 9px' }}>🔍 4. Detective Checks</span>
                       <span>→</span>
-                      <span className="bloomm-pill" style={{ padding: '4px 9px' }}>🗣️ 5. Day Debate &amp; Vote</span>
+                      <span className="bloomm-pill" style={{ padding: '4px 9px' }}>🗣️ 5. Day Debate & Vote</span>
                     </div>
                     <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 8 }}>
-                      🎙️ <strong>Auto-Voice Magic:</strong> Your mic &amp; Face-Off Cam automatically lock during Night so nobody hears who taps their screen—except 2+ Mafia or 2+ Detectives on their own turn!
+                      🎙️ <strong>Auto-Voice Magic:</strong> Your mic & Face-Off Cam automatically lock during Night so nobody hears who taps their screen—except 2+ Mafia or 2+ Detectives on their own turn!
                     </div>
                   </div>
 
-                  {/* 2. Secret Roles */}
                   <div style={{ display: 'grid', gap: 7 }}>
                     <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)' }}>
-                      🎭 SECRET ROLES &amp; WIN GOALS
+                      🎭 SECRET ROLES & WIN GOALS
                     </div>
                     <div style={{ padding: '8px 12px', borderRadius: 12, background: 'rgba(225, 29, 72, 0.1)', fontSize: '0.78rem' }}>
                       <strong>🔪 Mafia:</strong> Secretly eliminate 1 player every night and lie smoothly by day. <em>Wins when Mafia equals Town numbers.</em>
@@ -412,7 +412,6 @@ export function HomePage() {
                     </div>
                   </div>
 
-                  {/* 3. Example Round */}
                   <div style={{ padding: 12, borderRadius: 16, border: '1px dashed var(--accent)', fontSize: '0.77rem', lineHeight: 1.45 }}>
                     <div style={{ fontWeight: 800, color: 'var(--accent)', marginBottom: 4 }}>
                       💡 QUICK EXAMPLE ROUND
@@ -421,11 +420,10 @@ export function HomePage() {
                       <strong>Night 1:</strong> Mafia targets <em>Rahul</em>, Doctor protects <em>Rahul</em>, and Detective checks <em>Priya</em> (result: <strong>MAFIA</strong>).
                     </div>
                     <div style={{ marginTop: 4 }}>
-                      <strong>Morning &amp; Day:</strong> Everyone wakes up alive! Detective subtly hints Priya is sus without getting killed next night, stacks <strong>👀 Sus</strong> tags to put Priya on the <strong>Hot Seat</strong>, and Town votes her out!
+                      <strong>Morning & Day:</strong> Everyone wakes up alive! Detective subtly hints Priya is sus without getting killed next night, stacks <strong>👀 Sus</strong> tags to put Priya on the <strong>Hot Seat</strong>, and Town votes her out!
                     </div>
                   </div>
 
-                  {/* 4. Chaos Mods Summary */}
                   <div style={{ padding: 12, borderRadius: 16, background: 'var(--accent-soft)', fontSize: '0.76rem' }}>
                     <div style={{ fontWeight: 800, color: 'var(--accent)', marginBottom: 4 }}>
                       ⚡ OPTIONAL CHAOS MODS (IN LOBBY)
@@ -438,12 +436,59 @@ export function HomePage() {
                     </div>
                   </div>
                 </>
+              ) : activeRuleGame.id === 'undercover' ? (
+                <>
+                  <div style={{ padding: 12, borderRadius: 16, background: 'var(--bg-pill)' }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: 8 }}>
+                      🔄 HOW EVERY ROUND FLOWS (4–15 PLAYERS)
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: '0.76rem', fontWeight: 800 }}>
+                      <span className="bloomm-pill" style={{ padding: '4px 9px' }}>🤫 1. Peek Secret Word</span>
+                      <span>→</span>
+                      <span className="bloomm-pill" style={{ padding: '4px 9px' }}>🎙️ 2. Voice Circle Clues</span>
+                      <span>→</span>
+                      <span className="bloomm-pill" style={{ padding: '4px 9px' }}>🗣️ 3. Open Debate</span>
+                      <span>→</span>
+                      <span className="bloomm-pill" style={{ padding: '4px 9px' }}>🗳️ 4. Vote Out Sus</span>
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 8 }}>
+                      🎙️ <strong>Voice Circle Spotlight:</strong> During Clue Round, LiveKit automatically unmutes only the active speaker so nobody talks over their clue!
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gap: 7 }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)' }}>
+                      🎭 SECRET FACTIONS
+                    </div>
+                    <div style={{ padding: '8px 12px', borderRadius: 12, background: 'var(--bg-pill)', fontSize: '0.78rem' }}>
+                      <strong>🏘️ Civilians:</strong> Everyone gets the <strong>same secret word</strong> (e.g., <em>Biryani</em>). Give clues subtle enough that Mr. White can’t copy you!
+                    </div>
+                    <div style={{ padding: '8px 12px', borderRadius: 12, background: 'rgba(225, 29, 72, 0.1)', fontSize: '0.78rem' }}>
+                      <strong>🕵️ Undercover:</strong> Gets a <strong>closely related word</strong> (e.g., <em>Pulao</em>). You won’t be told you’re Undercover—listen carefully to realize your word is different!
+                    </div>
+                    <div style={{ padding: '8px 12px', borderRadius: 12, background: 'rgba(245, 158, 11, 0.14)', fontSize: '0.78rem' }}>
+                      <strong>🤍 Mr. White (5+ Players):</strong> Gets <strong>NO word at all</strong>! Bluff your way through the voice circle—and if voted out, guess the Civilians’ word to steal the win!
+                    </div>
+                  </div>
+
+                  <div style={{ padding: 12, borderRadius: 16, border: '1px dashed var(--accent)', fontSize: '0.77rem', lineHeight: 1.45 }}>
+                    <div style={{ fontWeight: 800, color: 'var(--accent)', marginBottom: 4 }}>
+                      💡 QUICK EXAMPLE ROUND
+                    </div>
+                    <div>
+                      <strong>Words:</strong> Civilians get <em>“Biryani”</em>, Undercover gets <em>“Pulao”</em>, Mr. White gets <em>Blank</em>.
+                    </div>
+                    <div style={{ marginTop: 4 }}>
+                      <strong>Clues:</strong> Player 1 says <em>“Best eaten with raita”</em>, Player 2 says <em>“Comes in veg and chicken”</em>, Player 3 (Undercover) says <em>“Light everyday rice dish”</em> — everyone catches the clue and votes Player 3 out!
+                    </div>
+                  </div>
+                </>
               ) : (
                 <div style={{ padding: 14, borderRadius: 16, background: 'var(--bg-pill)', fontSize: '0.82rem', lineHeight: 1.5 }}>
                   <div style={{ fontWeight: 800, marginBottom: 6 }}>🚧 Coming Soon Preview</div>
                   <p style={{ margin: 0 }}>{activeRuleGame.desc}</p>
                   <p style={{ marginTop: 8, color: 'var(--text-muted)' }}>
-                    Select <strong>Nightfall: Mafia</strong> on the home screen to host a live voice &amp; Face-Off Cam room right now!
+                    Select <strong>Nightfall: Mafia</strong> or <strong>Undercover: Word Bluff</strong> on the home screen to host a live room right now!
                   </p>
                 </div>
               )}
