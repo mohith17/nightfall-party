@@ -1,20 +1,29 @@
 import { Server } from 'socket.io';
-import { ClientToServerEvents, Player, ServerToClientEvents } from '@nightfall/shared';
+import {
+  ClientToServerEvents,
+  Player,
+  ServerToClientEvents,
+  VoicePermissions,
+} from '@nightfall/shared';
 import { GameRegistry } from '../games/GameRegistry.js';
 import { RoomInstance } from './RoomInstance.js';
 
 export class RoomRegistry {
-  private readonly rooms = new Map<string, RoomInstance>();
+  private rooms = new Map<string, RoomInstance>();
 
   constructor(
     private readonly games: GameRegistry,
-    private readonly io: Server<ClientToServerEvents, ServerToClientEvents>
+    private readonly io: Server<ClientToServerEvents, ServerToClientEvents>,
+    private readonly onVoiceMatrixChanged?: (
+      roomCode: string,
+      matrix: Record<string, VoicePermissions>
+    ) => void
   ) {}
 
   createRoom(host: Player, gameId: string): RoomInstance {
-    const code = this.generateCode();
     const engine = this.games.get(gameId);
-    const room = new RoomInstance(code, host, engine, this.io);
+    const code = this.generateCode();
+    const room = new RoomInstance(code, host, engine, this.io, this.onVoiceMatrixChanged);
     this.rooms.set(code, room);
     return room;
   }

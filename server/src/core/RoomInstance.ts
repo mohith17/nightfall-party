@@ -11,6 +11,7 @@ import {
   RoomState,
   ServerToClientEvents,
   ThemeId,
+  VoicePermissions,
 } from '@nightfall/shared';
 import { AsyncRoomQueue } from './AsyncRoomQueue.js';
 
@@ -27,7 +28,11 @@ export class RoomInstance {
     code: string,
     host: Player,
     private readonly engine: IGameEngine,
-    private readonly io: Server<ClientToServerEvents, ServerToClientEvents>
+    private readonly io: Server<ClientToServerEvents, ServerToClientEvents>,
+    private readonly onVoiceMatrixChanged?: (
+      roomCode: string,
+      matrix: Record<string, VoicePermissions>
+    ) => void
   ) {
     this.state = {
       code,
@@ -46,12 +51,25 @@ export class RoomInstance {
     };
   }
 
-  getAllowedSpeakersFor(playerId: string): string[] {
-    if (this.state.status !== 'IN_GAME' || !this.gameState) {
-      return this.state.players.map((p) => p.id);
+  getVoiceMatrix(): Record<string, VoicePermissions> {
+    if (this.state.status === 'IN_GAME' && this.gameState) {
+      return this.engine.getPhaseSnapshot(this.gameState).voiceMatrix;
     }
-    const snapshot = this.engine.getPhaseSnapshot(this.gameState);
-    return snapshot.voiceMatrix[playerId]?.canHearFrom ?? [];
+    const allIds = this.state.players.map((p) => p.id);
+    const matrix: Record<string, VoicePermissions> = {};
+    for (const id of allIds) {
+      const others = allIds.filter((other) => other !== id);
+      matrix[id] = {
+        canSpeakTo: others,
+        canHearFrom: others,
+        isGhostChannel: false,
+      };
+    }
+    return matrix;
+  }
+
+  getAllowedSpeakersFor(playerId: string): string[] {
+    return this.getVoiceMatrix()[playerId]?.canHearFrom ?? [];
   }
 
   async addPlayer(player: Player): Promise<void> {
@@ -369,6 +387,10 @@ export class RoomInstance {
 
   broadcastSync(notifyVoice = true): void {
     const phase = this.gameState ? this.engine.getPhaseSnapshot(this.gameState) : null;
+    if (notifyVoice && this.onVoiceMatrixChanged) {
+      this.onVoiceMatrixChanged(this.state.code, this.getVoiceMatrix());
+    }
+
     for (const player of this.state.players) {
       const view = this.gameState
         ? (this.engine.sanitizeForPlayer(this.gameState, player.id) as {

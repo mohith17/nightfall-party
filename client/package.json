@@ -9,6 +9,7 @@
   "dependencies": {
     "@nightfall/shared": "*",
     "framer-motion": "^11.15.0",
+    "livekit-client": "^2.26.3",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

@@ -7,8 +7,7 @@ interface VoiceDockProps {
   isMuted: boolean;
   isSpeaking: boolean;
   voiceNote: string;
-  connectedPeers: number;
-  totalPeers: number;
+  sfuConnected: boolean;
   isTestingAudio: boolean;
   onToggleMute: () => void;
   onToggleTestAudio: () => void;
@@ -20,15 +19,11 @@ export function VoiceDock({
   isMuted,
   isSpeaking,
   voiceNote,
-  connectedPeers,
-  totalPeers,
+  sfuConnected,
   isTestingAudio,
   onToggleMute,
   onToggleTestAudio,
 }: VoiceDockProps) {
-  const statusText =
-    totalPeers > 0 ? `${connectedPeers}/${totalPeers} linked` : voiceNote;
-
   return (
     <motion.div
       initial={{ y: 40, opacity: 0 }}
@@ -53,8 +48,15 @@ export function VoiceDock({
         {phaseLabel}
       </span>
 
-      <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-        {statusText}
+      <span
+        style={{
+          fontSize: '0.78rem',
+          color: sfuConnected ? '#16a34a' : 'var(--text-muted)',
+          fontWeight: sfuConnected ? 700 : 500,
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {voiceNote}
       </span>
 
       <button

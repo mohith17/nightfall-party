@@ -9,6 +9,7 @@
   "dependencies": {
     "@nightfall/shared": "*",
     "fastify": "^5.2.0",
+    "livekit-server-sdk": "^2.20.2",
     "socket.io": "^4.8.1"
   },
   "devDependencies": {
