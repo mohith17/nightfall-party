@@ -15,6 +15,7 @@ import { socket } from '../../socket/socketClient';
 import { playPartySound } from '../../audio/soundEffects';
 
 interface PartyOverlayProps {
+  gameId: string;
   players: Player[];
   myId: string;
   isInGame: boolean;
@@ -82,6 +83,7 @@ const CHAOS_MODES: {
 ];
 
 export function PartyOverlay({
+  gameId,
   players,
   myId,
   isInGame,
@@ -101,6 +103,7 @@ export function PartyOverlay({
   const [spotlightSecLeft, setSpotlightSecLeft] = useState(0);
 
   const amIHost = players.some((p) => p.id === myId && p.isHost);
+  const isMafiaGame = gameId === 'mafia';
   const activeChaosMeta = CHAOS_MODES.find((m) => m.id === chaos.activeMutator) ?? CHAOS_MODES[0];
 
   useEffect(() => {
@@ -181,138 +184,141 @@ export function PartyOverlay({
 
   return (
     <>
-      {/* 0. Floating "More Fun / Chaos Mods" Pill Button (Top Right) */}
-      <div
-        style={{
-          position: 'fixed',
-          top: 12,
-          right: 12,
-          zIndex: 58,
-          display: 'flex',
-          gap: 6,
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => setChaosModalOpen(true)}
-          className="bloomm-pill"
-          style={{
-            padding: '6px 12px',
-            fontSize: '0.74rem',
-            fontWeight: 800,
-            background: chaos.activeMutator !== 'NONE' ? 'var(--accent)' : 'var(--bg-card)',
-            color: chaos.activeMutator !== 'NONE' ? '#ffffff' : 'var(--text-primary)',
-            boxShadow: '0 4px 16px rgba(0,0,0,0.1)',
-          }}
-        >
-          <Zap size={13} />
-          {chaos.activeMutator === 'NONE'
-            ? 'Chaos Mods'
-            : `${activeChaosMeta.badge} ${activeChaosMeta.title}`}
-        </button>
-      </div>
-
-      {/* Chaos Mods Selection Modal (Only 1 Active at a Time) */}
-      <AnimatePresence>
-        {chaosModalOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setChaosModalOpen(false)}
+      {/* 0. Chaos Mods Button & Modal (Shown ONLY in Nightfall: Mafia) */}
+      {isMafiaGame && (
+        <>
+          <div
             style={{
               position: 'fixed',
-              inset: 0,
-              background: 'rgba(15, 23, 42, 0.6)',
-              backdropFilter: 'blur(4px)',
-              display: 'grid',
-              placeItems: 'center',
-              padding: 16,
-              zIndex: 75,
+              top: 12,
+              right: 12,
+              zIndex: 58,
+              display: 'flex',
+              gap: 6,
             }}
           >
-            <motion.div
-              initial={{ y: 20, scale: 0.96 }}
-              animate={{ y: 0, scale: 1 }}
-              onClick={(e) => e.stopPropagation()}
-              className="bloomm-card"
-              style={{ width: '100%', maxWidth: 460, padding: 20, display: 'grid', gap: 12 }}
+            <button
+              type="button"
+              onClick={() => setChaosModalOpen(true)}
+              className="bloomm-pill"
+              style={{
+                padding: '6px 12px',
+                fontSize: '0.74rem',
+                fontWeight: 800,
+                background: chaos.activeMutator !== 'NONE' ? 'var(--accent)' : 'var(--bg-card)',
+                color: chaos.activeMutator !== 'NONE' ? '#ffffff' : 'var(--text-primary)',
+                boxShadow: '0 4px 16px rgba(0,0,0,0.1)',
+              }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <Zap size={16} color="var(--accent)" /> Chaos &amp; Side-Game Mods
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    {isInGame
-                      ? 'Active mode locked during match — Host can switch in Lobby.'
-                      : amIHost
-                        ? 'Pick 1 active twist for the next Mafia round:'
-                        : 'Only the Host can switch the active Chaos Mod.'}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setChaosModalOpen(false)}
-                  className="bloomm-pill"
-                  style={{ padding: '4px 8px' }}
-                >
-                  <X size={15} />
-                </button>
-              </div>
+              <Zap size={13} />
+              {chaos.activeMutator === 'NONE'
+                ? 'Chaos Mods'
+                : `${activeChaosMeta.badge} ${activeChaosMeta.title}`}
+            </button>
+          </div>
 
-              <div style={{ display: 'grid', gap: 8, maxHeight: '58vh', overflowY: 'auto' }}>
-                {CHAOS_MODES.map((m) => {
-                  const selected = chaos.activeMutator === m.id;
-                  const canChange = amIHost && !isInGame;
-                  return (
+          <AnimatePresence>
+            {chaosModalOpen && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setChaosModalOpen(false)}
+                style={{
+                  position: 'fixed',
+                  inset: 0,
+                  background: 'rgba(15, 23, 42, 0.6)',
+                  backdropFilter: 'blur(4px)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  padding: 16,
+                  zIndex: 75,
+                }}
+              >
+                <motion.div
+                  initial={{ y: 20, scale: 0.96 }}
+                  animate={{ y: 0, scale: 1 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="bloomm-card"
+                  style={{ width: '100%', maxWidth: 460, padding: 20, display: 'grid', gap: 12 }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Zap size={16} color="var(--accent)" /> Chaos & Side-Game Mods
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                        {isInGame
+                          ? 'Active mode locked during match — Host can switch in Lobby.'
+                          : amIHost
+                            ? 'Pick 1 active twist for the next Mafia round:'
+                            : 'Only the Host can switch the active Chaos Mod.'}
+                      </div>
+                    </div>
                     <button
-                      key={m.id}
                       type="button"
-                      disabled={!canChange}
-                      onClick={() => {
-                        socket.emit('room:setChaosMutator', m.id);
-                        setChaosModalOpen(false);
-                      }}
-                      className="bloomm-card"
-                      style={{
-                        padding: '11px 14px',
-                        textAlign: 'left',
-                        cursor: canChange ? 'pointer' : 'default',
-                        borderColor: selected ? 'var(--accent)' : 'var(--border-subtle)',
-                        background: selected ? 'var(--accent-soft)' : 'var(--bg-pill)',
-                      }}
+                      onClick={() => setChaosModalOpen(false)}
+                      className="bloomm-pill"
+                      style={{ padding: '4px 8px' }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span style={{ fontWeight: 800, fontSize: '0.88rem' }}>
-                          {m.badge} {m.title}
-                        </span>
-                        {selected && (
-                          <span
-                            style={{
-                              fontSize: '0.66rem',
-                              fontWeight: 800,
-                              padding: '2px 8px',
-                              borderRadius: 999,
-                              background: 'var(--accent)',
-                              color: '#fff',
-                            }}
-                          >
-                            ACTIVE
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 3 }}>
-                        {m.desc}
-                      </div>
+                      <X size={15} />
                     </button>
-                  );
-                })}
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+                  </div>
+
+                  <div style={{ display: 'grid', gap: 8, maxHeight: '58vh', overflowY: 'auto' }}>
+                    {CHAOS_MODES.map((m) => {
+                      const selected = chaos.activeMutator === m.id;
+                      const canChange = amIHost && !isInGame;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          disabled={!canChange}
+                          onClick={() => {
+                            socket.emit('room:setChaosMutator', m.id);
+                            setChaosModalOpen(false);
+                          }}
+                          className="bloomm-card"
+                          style={{
+                            padding: '11px 14px',
+                            textAlign: 'left',
+                            cursor: canChange ? 'pointer' : 'default',
+                            borderColor: selected ? 'var(--accent)' : 'var(--border-subtle)',
+                            background: selected ? 'var(--accent-soft)' : 'var(--bg-pill)',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <span style={{ fontWeight: 800, fontSize: '0.88rem' }}>
+                              {m.badge} {m.title}
+                            </span>
+                            {selected && (
+                              <span
+                                style={{
+                                  fontSize: '0.66rem',
+                                  fontWeight: 800,
+                                  padding: '2px 8px',
+                                  borderRadius: 999,
+                                  background: 'var(--accent)',
+                                  color: '#fff',
+                                }}
+                              >
+                                ACTIVE
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 3 }}>
+                            {m.desc}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </>
+      )}
 
       {/* Secret Jester Personal Role Callout */}
       {isInGame && myRole === 'JESTER' && (
@@ -677,7 +683,7 @@ export function PartyOverlay({
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--accent)', fontWeight: 800 }}>
-                  <Award size={18} /> MATCH RECAP &amp; AWARDS
+                  <Award size={18} /> MATCH RECAP & AWARDS
                 </div>
                 <button type="button" onClick={() => setRecap(null)} className="bloomm-pill" style={{ padding: '4px 8px' }}>
                   <X size={15} />

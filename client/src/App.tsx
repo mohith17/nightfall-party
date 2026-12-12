@@ -130,6 +130,7 @@ export function App() {
           )}
 
           <PartyOverlay
+            gameId={payload.room.gameId}
             players={payload.room.players}
             myId={myId}
             isInGame={payload.room.status === 'IN_GAME'}

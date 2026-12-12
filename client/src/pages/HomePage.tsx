@@ -64,7 +64,13 @@ function getInviteCodeFromUrl(): string {
 export function HomePage() {
   const saved = getSavedRoom();
   const inviteCode = getInviteCodeFromUrl();
-  const [name, setName] = useState(saved.name);
+  const [name, setName] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const cached = sessionStorage.getItem('nightfall_draft_name');
+      if (cached !== null) return cached;
+    }
+    return saved.name;
+  });
   const [code, setCode] = useState(inviteCode);
   const [selectedGame, setSelectedGame] = useState('mafia');
   const [rulesGameId, setRulesGameId] = useState<string | null>(null);
@@ -325,7 +331,11 @@ export function HomePage() {
           <input
             placeholder="Your nickname"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              const nextName = e.target.value;
+              setName(nextName);
+              sessionStorage.setItem('nightfall_draft_name', nextName);
+            }}
             className="bloomm-pill"
             style={{ width: '100%', padding: '12px 16px', borderRadius: 14, cursor: 'text' }}
           />
