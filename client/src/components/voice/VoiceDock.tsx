@@ -9,6 +9,7 @@ import {
   Radio,
   RefreshCw,
   Share2,
+  Sparkles,
   Video,
   VideoOff,
   VolumeX,
@@ -27,6 +28,7 @@ interface VoiceDockProps {
   isNightPhase: boolean;
   isMuted: boolean;
   isCamOn: boolean;
+  camError?: string | null;
   isSpeaking: boolean;
   voiceNote: string;
   sfuConnected: boolean;
@@ -34,11 +36,13 @@ interface VoiceDockProps {
   isTestingAudio: boolean;
   unreadChatCount: number;
   chatOpen: boolean;
+  vibesOpen: boolean;
   onToggleMute: () => void;
   onToggleCam: () => void;
   onReconnectVoice: () => void;
   onToggleTestAudio: () => void;
   onToggleChat: () => void;
+  onToggleVibes: () => void;
 }
 
 export function VoiceDock({
@@ -53,6 +57,7 @@ export function VoiceDock({
   isNightPhase,
   isMuted,
   isCamOn,
+  camError,
   isSpeaking,
   voiceNote,
   sfuConnected,
@@ -60,11 +65,13 @@ export function VoiceDock({
   isTestingAudio,
   unreadChatCount,
   chatOpen,
+  vibesOpen,
   onToggleMute,
   onToggleCam,
   onReconnectVoice,
   onToggleTestAudio,
   onToggleChat,
+  onToggleVibes,
 }: VoiceDockProps) {
   const [copiedInvite, setCopiedInvite] = useState(false);
   const dockRef = useRef<HTMLDivElement | null>(null);
@@ -85,11 +92,11 @@ export function VoiceDock({
 
   const shareInviteLink = async () => {
     const url = `${window.location.origin}/?room=${roomCode}`;
-    const text = `Join my Nightfall: Mafia lobby (${roomCode})! Tap to jump in: ${url}`;
+    const text = `Join my Nightfall lobby (${roomCode})! Tap to jump in: ${url}`;
 
     if (navigator.share) {
       try {
-        await navigator.share({ title: 'Nightfall: Mafia', text, url });
+        await navigator.share({ title: 'Nightfall Studio', text, url });
         return;
       } catch {
         // Fall back to clipboard
@@ -119,9 +126,25 @@ export function VoiceDock({
         display: 'grid',
         gap: 8,
         zIndex: 55,
-        boxShadow: '0 -8px 28px rgba(0, 0, 0, 0.08)',
+        boxShadow: '0 -8px 28px rgba(0, 0, 0, 0.12)',
       }}
     >
+      {camError && (
+        <div
+          style={{
+            fontSize: '0.73rem',
+            fontWeight: 700,
+            color: '#e11d48',
+            background: 'rgba(225, 29, 72, 0.12)',
+            padding: '5px 10px',
+            borderRadius: 10,
+            textAlign: 'center',
+          }}
+        >
+          {camError}
+        </div>
+      )}
+
       {/* Row 1: Live Voice Roster Bar */}
       <div
         style={{
@@ -192,13 +215,13 @@ export function VoiceDock({
         })}
       </div>
 
-      {/* Row 2: Unified Phase, Cam, Mic, Resync & Chat Controls */}
+      {/* Row 2: Unified Phase, Resync, Cam, Mic, Vibes & Chat Controls */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 6,
+          gap: 5,
           flexWrap: 'wrap',
         }}
       >
@@ -254,8 +277,8 @@ export function VoiceDock({
             title="Test your mic & speaker echo"
             className="bloomm-pill"
             style={{
-              padding: '7px 9px',
-              fontSize: '0.72rem',
+              padding: '6px 9px',
+              fontSize: '0.71rem',
               borderColor: isTestingAudio ? 'var(--accent)' : 'var(--border-subtle)',
               color: isTestingAudio ? 'var(--accent)' : 'var(--text-primary)',
             }}
@@ -271,8 +294,8 @@ export function VoiceDock({
             title={isNightPhase ? 'Cameras auto-lock at night' : 'Toggle opt-in Face-Off Cam'}
             className="bloomm-pill"
             style={{
-              padding: '7px 10px',
-              fontSize: '0.73rem',
+              padding: '6px 9px',
+              fontSize: '0.72rem',
               fontWeight: 800,
               opacity: isNightPhase ? 0.45 : 1,
               borderColor: isCamOn && !isNightPhase ? '#16a34a' : 'var(--border-subtle)',
@@ -280,7 +303,7 @@ export function VoiceDock({
               color: isCamOn && !isNightPhase ? '#16a34a' : 'var(--text-primary)',
             }}
           >
-            {isCamOn && !isNightPhase ? <Video size={14} /> : <VideoOff size={14} />}
+            {isCamOn && !isNightPhase ? <Video size={13} /> : <VideoOff size={13} />}
             Cam
           </button>
 
@@ -292,7 +315,7 @@ export function VoiceDock({
             style={{
               padding: '7px 12px',
               borderRadius: 999,
-              fontSize: '0.75rem',
+              fontSize: '0.74rem',
               opacity: isDeafenedByPhase ? 0.45 : 1,
               boxShadow: isSpeaking && !isMuted ? 'var(--glow-speaking)' : 'none',
             }}
@@ -303,11 +326,28 @@ export function VoiceDock({
 
           <button
             type="button"
+            onClick={onToggleVibes}
+            title="Emoji reactions & soundboard"
+            className="bloomm-pill"
+            style={{
+              padding: '6px 10px',
+              fontSize: '0.72rem',
+              fontWeight: 800,
+              background: vibesOpen ? 'var(--accent)' : 'var(--bg-pill)',
+              color: vibesOpen ? '#ffffff' : 'var(--text-primary)',
+            }}
+          >
+            <Sparkles size={13} />
+            Vibes
+          </button>
+
+          <button
+            type="button"
             onClick={onToggleChat}
             className="bloomm-pill"
             style={{
-              padding: '7px 11px',
-              fontSize: '0.74rem',
+              padding: '6px 10px',
+              fontSize: '0.72rem',
               fontWeight: 800,
               background: chatOpen ? 'var(--accent)' : 'var(--bg-pill)',
               color: chatOpen ? '#ffffff' : 'var(--text-primary)',

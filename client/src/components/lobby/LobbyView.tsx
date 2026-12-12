@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   Bot,
   Check,
@@ -12,8 +12,9 @@ import {
   SlidersHorizontal,
   UserCheck,
   UserX,
+  Zap,
 } from 'lucide-react';
-import { Player, RoomState, ThemeId } from '@nightfall/shared';
+import { ChaosMutatorId, Player, RoomState, ThemeId } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
 import { saveActiveRoom } from '../../socket/playerSession';
 
@@ -21,13 +22,24 @@ interface LobbyViewProps {
   room: RoomState;
   myId: string;
   mySpeaking: boolean;
+  activeMutator: ChaosMutatorId;
+  onOpenChaosModal: () => void;
+  onExitRoom: () => void;
 }
 
 const THEMES: { id: ThemeId; label: string; dot: string }[] = [
   { id: 'pastel-cream' as ThemeId, label: 'Pastel', dot: '#f43f5e' },
-  { id: 'burgundy-noir' as ThemeId, label: 'Burgundy', dot: '#881337' },
+  { id: 'burgundy-noir' as ThemeId, label: 'Burgundy', dot: '#9f1239' },
   { id: 'midnight-slate' as ThemeId, label: 'Midnight', dot: '#6366f1' },
 ];
+
+const CHAOS_LABELS: Record<ChaosMutatorId, string> = {
+  NONE: 'Chaos Mods',
+  JESTER: '🃏 Secret Jester',
+  PASS_THE_MIC: '🎙️ Pass the Mic',
+  ANONYMOUS_WHISPER: '🕵️ Anon Whisper',
+  KARMA_TRAP: '💣 Karma Trap',
+};
 
 const AVATAR_COLORS = [
   { bg: 'rgba(244, 63, 94, 0.2)', fg: '#be123c' },
@@ -51,16 +63,19 @@ function getInitials(name: string): string {
   return clean.slice(0, 2).toUpperCase();
 }
 
-export function LobbyView({ room, myId, mySpeaking }: LobbyViewProps) {
+export function LobbyView({
+  room,
+  myId,
+  mySpeaking,
+  activeMutator,
+  onOpenChaosModal,
+  onExitRoom,
+}: LobbyViewProps) {
   const [copiedCode, setCopiedCode] = useState(false);
 
   const me = room.players.find((p) => p.id === myId);
   const amIHost = Boolean(me?.isHost);
   const isUndercover = room.gameId === 'undercover';
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = room.theme;
-  }, [room.theme]);
 
   const copyInvite = async () => {
     const shareUrl = `${window.location.origin}/?room=${room.code}`;
@@ -81,13 +96,15 @@ export function LobbyView({ room, myId, mySpeaking }: LobbyViewProps) {
     });
   };
 
-  const seatSlots: (Player | null)[] = Array.from(
-    { length: room.maxPlayers },
-    (_, idx) => room.players[idx] ?? null
-  );
+  // Show all joined players + up to 3 compact open-seat placeholders
+  const emptyPreviewCount = Math.min(3, Math.max(0, room.maxPlayers - room.players.length));
+  const seatSlots: (Player | null)[] = [
+    ...room.players,
+    ...Array.from({ length: emptyPreviewCount }, () => null),
+  ];
 
   return (
-    <div style={{ maxWidth: 680, margin: '0 auto', padding: '18px 14px', display: 'grid', gap: 12 }}>
+    <div style={{ maxWidth: 680, margin: '0 auto', padding: '16px 14px', display: 'grid', gap: 12 }}>
       {/* 1. Room Code, Theme Switcher & Exit Bar */}
       <div
         className="bloomm-card"
@@ -132,8 +149,8 @@ export function LobbyView({ room, myId, mySpeaking }: LobbyViewProps) {
                 onClick={() => socket.emit('room:updateSettings', { theme: t.id })}
                 className="bloomm-pill"
                 style={{
-                  padding: '6px 12px',
-                  fontSize: '0.76rem',
+                  padding: '6px 11px',
+                  fontSize: '0.75rem',
                   fontWeight: active ? 800 : 600,
                   borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
                   background: active ? 'var(--accent-soft)' : 'var(--bg-pill)',
@@ -158,21 +175,22 @@ export function LobbyView({ room, myId, mySpeaking }: LobbyViewProps) {
             onClick={() => {
               saveActiveRoom('', me?.name ?? '');
               socket.emit('room:leave');
+              onExitRoom();
             }}
             className="bloomm-pill"
             style={{
-              padding: '6px 12px',
-              fontSize: '0.76rem',
+              padding: '6px 11px',
+              fontSize: '0.75rem',
               fontWeight: 700,
               color: '#e11d48',
             }}
           >
-            <LogOut size={14} /> Exit Room
+            <LogOut size={14} /> Exit
           </button>
         </div>
       </div>
 
-      {/* 2. Conductor Mode & Start Game Bar */}
+      {/* 2. Conductor Mode, Chaos Mods & Start Game Bar */}
       <div
         className="bloomm-card"
         style={{
@@ -184,21 +202,21 @@ export function LobbyView({ room, myId, mySpeaking }: LobbyViewProps) {
           gap: 10,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <button
             type="button"
             disabled={!amIHost}
             onClick={() => socket.emit('room:updateSettings', { conductorMode: 'SYSTEM' })}
             className="bloomm-pill"
             style={{
-              padding: '7px 12px',
-              fontSize: '0.78rem',
+              padding: '6px 11px',
+              fontSize: '0.75rem',
               fontWeight: room.conductorMode === 'SYSTEM' ? 800 : 600,
               borderColor: room.conductorMode === 'SYSTEM' ? 'var(--accent)' : 'var(--border-subtle)',
               background: room.conductorMode === 'SYSTEM' ? 'var(--accent-soft)' : 'var(--bg-pill)',
             }}
           >
-            <Bot size={14} /> System Conductor (Auto)
+            <Bot size={13} /> System Auto
           </button>
 
           <button
@@ -207,14 +225,14 @@ export function LobbyView({ room, myId, mySpeaking }: LobbyViewProps) {
             onClick={() => socket.emit('room:updateSettings', { conductorMode: 'HUMAN' })}
             className="bloomm-pill"
             style={{
-              padding: '7px 12px',
-              fontSize: '0.78rem',
+              padding: '6px 11px',
+              fontSize: '0.75rem',
               fontWeight: room.conductorMode === 'HUMAN' ? 800 : 600,
               borderColor: room.conductorMode === 'HUMAN' ? 'var(--accent)' : 'var(--border-subtle)',
               background: room.conductorMode === 'HUMAN' ? 'var(--accent-soft)' : 'var(--bg-pill)',
             }}
           >
-            <UserCheck size={14} /> Human Conductor (God Mode)
+            <UserCheck size={13} /> Human Host
           </button>
 
           {room.conductorMode === 'HUMAN' && (
@@ -223,32 +241,52 @@ export function LobbyView({ room, myId, mySpeaking }: LobbyViewProps) {
               onClick={() => socket.emit('room:claimConductor')}
               className="bloomm-pill"
               style={{
-                padding: '7px 12px',
-                fontSize: '0.76rem',
+                padding: '6px 11px',
+                fontSize: '0.74rem',
                 fontWeight: 800,
                 borderColor: 'var(--accent)',
                 color: 'var(--accent)',
               }}
             >
-              <Crown size={13} /> {me?.isConductor ? 'You are Conductor' : 'Claim Crown'}
+              <Crown size={13} /> {me?.isConductor ? 'Conductor' : 'Claim Crown'}
             </button>
           )}
         </div>
 
-        {amIHost ? (
-          <button
-            type="button"
-            onClick={() => socket.emit('game:start')}
-            className="bloomm-btn-primary"
-            style={{ padding: '9px 18px', fontSize: '0.84rem' }}
-          >
-            <Play size={15} /> {isUndercover ? 'Start Undercover' : 'Start Nightfall'}
-          </button>
-        ) : (
-          <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)' }}>
-            Waiting for host to start...
-          </span>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto', flexWrap: 'wrap' }}>
+          {!isUndercover && (
+            <button
+              type="button"
+              onClick={onOpenChaosModal}
+              className="bloomm-pill"
+              style={{
+                padding: '7px 12px',
+                fontSize: '0.76rem',
+                fontWeight: 800,
+                borderColor: activeMutator !== 'NONE' ? 'var(--accent)' : 'var(--border-subtle)',
+                background: activeMutator !== 'NONE' ? 'var(--accent-soft)' : 'var(--bg-pill)',
+                color: activeMutator !== 'NONE' ? 'var(--accent)' : 'var(--text-primary)',
+              }}
+            >
+              <Zap size={13} /> {CHAOS_LABELS[activeMutator]}
+            </button>
+          )}
+
+          {amIHost ? (
+            <button
+              type="button"
+              onClick={() => socket.emit('game:start')}
+              className="bloomm-btn-primary"
+              style={{ padding: '8px 16px', fontSize: '0.82rem' }}
+            >
+              <Play size={14} /> {isUndercover ? 'Start Undercover' : 'Start Nightfall'}
+            </button>
+          ) : (
+            <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+              Waiting for host...
+            </span>
+          )}
+        </div>
       </div>
 
       {/* 3. Game-Specific Deck Configuration */}
@@ -380,11 +418,11 @@ export function LobbyView({ room, myId, mySpeaking }: LobbyViewProps) {
         </div>
       )}
 
-      {/* 4. 15-Seat Player Grid */}
+      {/* 4. Compact Player Roster Grid */}
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(114px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(126px, 1fr))',
           gap: 10,
         }}
       >
@@ -394,14 +432,14 @@ export function LobbyView({ room, myId, mySpeaking }: LobbyViewProps) {
               <div
                 key={`empty-${idx}`}
                 style={{
-                  minHeight: 114,
+                  minHeight: 108,
                   borderRadius: 18,
                   border: '1px dashed var(--border-subtle)',
                   display: 'grid',
                   placeItems: 'center',
-                  fontSize: '0.76rem',
+                  fontSize: '0.75rem',
                   color: 'var(--text-muted)',
-                  opacity: 0.7,
+                  opacity: 0.65,
                 }}
               >
                 Open Seat
@@ -417,7 +455,7 @@ export function LobbyView({ room, myId, mySpeaking }: LobbyViewProps) {
               key={player.id}
               className="bloomm-card"
               style={{
-                minHeight: 114,
+                minHeight: 108,
                 padding: '12px 8px',
                 display: 'flex',
                 flexDirection: 'column',
@@ -451,15 +489,15 @@ export function LobbyView({ room, myId, mySpeaking }: LobbyViewProps) {
 
               <div
                 style={{
-                  width: 42,
-                  height: 42,
+                  width: 40,
+                  height: 40,
                   borderRadius: '50%',
                   background: colors.bg,
                   color: colors.fg,
                   display: 'grid',
                   placeItems: 'center',
                   fontWeight: 900,
-                  fontSize: '0.88rem',
+                  fontSize: '0.86rem',
                 }}
               >
                 {getInitials(player.name)}
@@ -506,6 +544,10 @@ export function LobbyView({ room, myId, mySpeaking }: LobbyViewProps) {
             </div>
           );
         })}
+      </div>
+
+      <div style={{ textAlign: 'center', fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+        Minimum 4 players to start · Up to {room.maxPlayers} players can join using code <strong>{room.code}</strong>
       </div>
     </div>
   );
