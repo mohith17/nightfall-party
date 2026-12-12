@@ -5,6 +5,14 @@ export interface LiveKitTokenResponse {
   error?: string;
 }
 
+export interface ServerStatsPayload {
+  activeRooms: number;
+  totalPlayers: number;
+  connectedDevices: number;
+  livekitEnabled: boolean;
+  byGame: Record<string, { rooms: number; players: number }>;
+}
+
 export type SoundCueId =
   | 'GAVEL'
   | 'BASS_DROP'

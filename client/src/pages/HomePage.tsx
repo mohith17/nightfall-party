@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Activity,
   BookOpen,
+  DoorOpen,
   EyeOff,
   Lock,
   Moon,
   Radio,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Users,
@@ -13,6 +16,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { ServerStatsPayload } from '@nightfall/shared';
 import { SERVER_URL, socket } from '../socket/socketClient';
 import { getPlayerToken, getSavedRoom, saveActiveRoom } from '../socket/playerSession';
 
@@ -64,21 +68,36 @@ export function HomePage() {
   const [code, setCode] = useState(inviteCode);
   const [selectedGame, setSelectedGame] = useState('mafia');
   const [rulesGameId, setRulesGameId] = useState<string | null>(null);
+  const [statsModalOpen, setStatsModalOpen] = useState(false);
+  const [serverStats, setServerStats] = useState<ServerStatsPayload | null>(null);
+  const [loadingStats, setLoadingStats] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [connected, setConnected] = useState(socket.connected);
   const [connError, setConnError] = useState<string | null>(null);
 
+  const fetchServerStats = useCallback(() => {
+    if (!socket.connected) return;
+    setLoadingStats(true);
+    socket.emit('server:getStats', (stats) => {
+      setServerStats(stats);
+      setLoadingStats(false);
+    });
+  }, []);
+
   useEffect(() => {
     const onConnect = () => {
       setConnected(true);
       setConnError(null);
+      fetchServerStats();
     };
     const onDisconnect = () => setConnected(false);
     const onConnectError = (err: Error) => {
       setConnected(false);
       setConnError(err.message);
     };
+
+    if (socket.connected) fetchServerStats();
 
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
@@ -88,7 +107,15 @@ export function HomePage() {
       socket.off('disconnect', onDisconnect);
       socket.off('connect_error', onConnectError);
     };
-  }, []);
+  }, [fetchServerStats]);
+
+  // Auto-refresh live room & player counts every 4 seconds while pop-up is open
+  useEffect(() => {
+    if (!statsModalOpen) return;
+    fetchServerStats();
+    const id = window.setInterval(fetchServerStats, 4000);
+    return () => window.clearInterval(id);
+  }, [statsModalOpen, fetchServerStats]);
 
   const clearUrlInvite = () => {
     if (window.location.search) {
@@ -166,17 +193,23 @@ export function HomePage() {
             <Sparkles size={18} /> NIGHTFALL STUDIO
           </div>
 
-          <span
+          <button
+            type="button"
+            onClick={() => setStatsModalOpen(true)}
+            title="View live active rooms & online players"
             className="bloomm-pill"
             style={{
               fontSize: '0.74rem',
+              fontWeight: 800,
+              cursor: 'pointer',
               color: connected ? '#16a34a' : '#fb7185',
               background: connected ? 'rgba(22, 163, 74, 0.12)' : 'rgba(251, 113, 133, 0.14)',
+              borderColor: connected ? 'rgba(22, 163, 74, 0.35)' : 'rgba(251, 113, 133, 0.35)',
             }}
           >
             {connected ? <Wifi size={13} /> : <WifiOff size={13} />}
             {connected ? 'Server Online' : 'Waking Server...'}
-          </span>
+          </button>
         </div>
 
         <h1 style={{ fontSize: '1.65rem', marginTop: 8 }}>Voice Party & Deduction Hub</h1>
@@ -328,6 +361,185 @@ export function HomePage() {
           {msg && <p style={{ color: 'var(--accent)', fontSize: '0.84rem', fontWeight: 600 }}>{msg}</p>}
         </div>
       </motion.div>
+
+      {/* Live Server Status Pop-Up */}
+      <AnimatePresence>
+        {statsModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setStatsModalOpen(false)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(15, 23, 42, 0.6)',
+              backdropFilter: 'blur(4px)',
+              display: 'grid',
+              placeItems: 'center',
+              padding: 16,
+              zIndex: 85,
+            }}
+          >
+            <motion.div
+              initial={{ y: 20, scale: 0.96 }}
+              animate={{ y: 0, scale: 1 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bloomm-card"
+              style={{ width: '100%', maxWidth: 420, padding: 22, display: 'grid', gap: 14 }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, color: 'var(--accent)' }}>
+                  <Activity size={18} /> LIVE ARENA TELEMETRY
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    onClick={fetchServerStats}
+                    disabled={!connected || loadingStats}
+                    title="Refresh live counts"
+                    className="bloomm-pill"
+                    style={{ padding: '4px 9px', fontSize: '0.72rem' }}
+                  >
+                    <RefreshCw
+                      size={13}
+                      style={{ animation: loadingStats ? 'spin 0.8s linear infinite' : 'none' }}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatsModalOpen(false)}
+                    className="bloomm-pill"
+                    style={{ padding: '4px 8px' }}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              </div>
+
+              {!connected ? (
+                <div
+                  style={{
+                    padding: 14,
+                    borderRadius: 14,
+                    background: 'rgba(251, 113, 133, 0.14)',
+                    color: '#e11d48',
+                    fontSize: '0.82rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  Server is currently waking up from sleep. Live room and player counts will appear automatically as soon as it connects.
+                </div>
+              ) : (
+                <>
+                  {/* Two Main Stat Cards: Active Rooms & Total Players */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <div
+                      style={{
+                        padding: 14,
+                        borderRadius: 16,
+                        background: 'var(--accent-soft)',
+                        border: '1px solid var(--accent)',
+                        textAlign: 'center',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'center', color: 'var(--accent)', marginBottom: 4 }}>
+                        <DoorOpen size={20} />
+                      </div>
+                      <div style={{ fontSize: '1.75rem', fontWeight: 900, lineHeight: 1.1 }}>
+                        {serverStats?.activeRooms ?? 0}
+                      </div>
+                      <div style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--text-muted)', marginTop: 4 }}>
+                        ACTIVE ROOMS
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        padding: 14,
+                        borderRadius: 16,
+                        background: 'rgba(22, 163, 74, 0.12)',
+                        border: '1px solid rgba(22, 163, 74, 0.35)',
+                        textAlign: 'center',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'center', color: '#16a34a', marginBottom: 4 }}>
+                        <Users size={20} />
+                      </div>
+                      <div style={{ fontSize: '1.75rem', fontWeight: 900, lineHeight: 1.1 }}>
+                        {serverStats?.totalPlayers ?? 0}
+                      </div>
+                      <div style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--text-muted)', marginTop: 4 }}>
+                        PLAYERS IN GAMES
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Game Mode Breakdown */}
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)' }}>
+                      LIVE BREAKDOWN BY MODE
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        padding: '8px 12px',
+                        borderRadius: 12,
+                        background: 'var(--bg-pill)',
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                      }}
+                    >
+                      <span>🌙 Nightfall: Mafia</span>
+                      <span>
+                        {serverStats?.byGame.mafia?.rooms ?? 0} rooms · {serverStats?.byGame.mafia?.players ?? 0} players
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        padding: '8px 12px',
+                        borderRadius: 12,
+                        background: 'var(--bg-pill)',
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                      }}
+                    >
+                      <span>🕵️ Undercover: Word Bluff</span>
+                      <span>
+                        {serverStats?.byGame.undercover?.rooms ?? 0} rooms · {serverStats?.byGame.undercover?.players ?? 0} players
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Connection & SFU Health Footer */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      fontSize: '0.75rem',
+                      color: 'var(--text-muted)',
+                      paddingTop: 4,
+                    }}
+                  >
+                    <span>Browsers on site: {serverStats?.connectedDevices ?? 1}</span>
+                    <span style={{ color: serverStats?.livekitEnabled ? '#16a34a' : '#fb7185', fontWeight: 800 }}>
+                      {serverStats?.livekitEnabled ? '● LiveKit SFU Online' : '● Voice SFU Offline'}
+                    </span>
+                  </div>
+                </>
+              )}
+
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textAlign: 'center' }}>
+                Room codes stay hidden so private friend lobbies stay invite-only.
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Game Rules & Visual Guide Modal */}
       <AnimatePresence>

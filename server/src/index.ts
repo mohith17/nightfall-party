@@ -10,13 +10,6 @@ import { LiveKitVoiceManager } from './voice/LiveKitVoiceManager.js';
 
 const fastify = Fastify({ logger: true });
 
-fastify.get('/', async () => ({
-  ok: true,
-  service: 'nightfall-server',
-  livekitEnabled: env.hasLiveKit,
-  corsOrigin: env.clientOrigin,
-}));
-
 const io = new Server<ClientToServerEvents, ServerToClientEvents>(fastify.server, {
   cors: {
     origin: env.clientOrigin,
@@ -33,6 +26,13 @@ const roomRegistry = new RoomRegistry(gameRegistry, io, (roomCode, matrix) => {
   void livekit.syncRoomPermissions(roomCode, matrix);
 });
 const socketToIdentity = new Map<string, { code: string; playerId: string }>();
+
+fastify.get('/', async () => ({
+  ok: true,
+  service: 'nightfall-server',
+  corsOrigin: env.clientOrigin,
+  ...roomRegistry.getStats(io.engine.clientsCount, env.hasLiveKit),
+}));
 
 const makePlayer = (id: string, name: string, isHost: boolean): Player => ({
   id,
@@ -67,6 +67,10 @@ io.on('connection', (socket) => {
       void livekit.deleteRoom(ident.code);
     }
   };
+
+  socket.on('server:getStats', (ack) => {
+    ack(roomRegistry.getStats(io.engine.clientsCount, env.hasLiveKit));
+  });
 
   socket.on('room:create', ({ playerName, gameId, playerToken }, ack) => {
     try {

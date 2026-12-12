@@ -2,6 +2,7 @@ import { Server } from 'socket.io';
 import {
   ClientToServerEvents,
   Player,
+  ServerStatsPayload,
   ServerToClientEvents,
   VoicePermissions,
 } from '@nightfall/shared';
@@ -34,6 +35,31 @@ export class RoomRegistry {
 
   deleteRoom(code: string): void {
     this.rooms.delete(code.toUpperCase());
+  }
+
+  getStats(connectedDevices: number, livekitEnabled: boolean): ServerStatsPayload {
+    let totalPlayers = 0;
+    const byGame: Record<string, { rooms: number; players: number }> = {
+      mafia: { rooms: 0, players: 0 },
+      undercover: { rooms: 0, players: 0 },
+    };
+
+    for (const room of this.rooms.values()) {
+      const count = room.state.players.length;
+      totalPlayers += count;
+      const gid = room.state.gameId;
+      if (!byGame[gid]) byGame[gid] = { rooms: 0, players: 0 };
+      byGame[gid].rooms += 1;
+      byGame[gid].players += count;
+    }
+
+    return {
+      activeRooms: this.rooms.size,
+      totalPlayers,
+      connectedDevices,
+      livekitEnabled,
+      byGame,
+    };
   }
 
   private generateCode(): string {

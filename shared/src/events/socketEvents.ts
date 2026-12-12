@@ -15,6 +15,7 @@ import {
   MatchRecapPayload,
   PartyStateSnapshot,
   ReactionEvent,
+  ServerStatsPayload,
   SoundCueEvent,
   SoundCueId,
 } from '../contracts/voice.types.js';
@@ -30,6 +31,7 @@ export interface PersonalizedGamePayload {
 }
 
 export interface ClientToServerEvents {
+  'server:getStats': (ack: (stats: ServerStatsPayload) => void) => void;
   'room:create': (
     payload: { playerName: string; gameId: string; playerToken: string },
     ack: (res: { ok: boolean; code?: string; error?: string }) => void
