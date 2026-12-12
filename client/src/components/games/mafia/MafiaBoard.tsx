@@ -1,23 +1,23 @@
 import { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
-  Check,
-  CheckCircle2,
   Clock,
   FastForward,
   FileText,
   LogOut,
   Search,
-  Skull,
   Trophy,
-  Vote,
 } from 'lucide-react';
 import { GamePhaseSnapshot, MafiaClientView, RoomState } from '@nightfall/shared';
 import { socket } from '../../../socket/socketClient';
 import { clearActiveRoom } from '../../../socket/playerSession';
+import { SPRING_GENTLE } from '../../../ui/motion/presets';
+import { GlassCard } from '../../../ui/primitives/GlassCard';
+import { PillButton } from '../../../ui/primitives/PillButton';
 import { RoleRevealCard } from './RoleRevealCard';
 import { ConductorConsole } from './ConductorConsole';
 import { SkyArcBanner } from './SkyArcBanner';
+import { MafiaPlayerGrid } from './MafiaPlayerGrid';
 
 interface MafiaBoardProps {
   room: RoomState;
@@ -80,14 +80,15 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
     setTimeout(() => setWillSaved(false), 1600);
   };
 
+  const isLowTime = secondsLeft !== null && secondsLeft <= 10;
+
   return (
-    <div style={{ maxWidth: 960, margin: '0 auto', padding: '24px 20px 115px' }}>
+    <div style={{ maxWidth: 960, margin: '0 auto', padding: '18px 16px 32px' }}>
       {/* Top Phase Bar */}
-      <div
-        className="bloomm-card"
+      <GlassCard
         style={{
-          padding: '18px 22px',
-          marginBottom: 18,
+          padding: '16px 20px',
+          marginBottom: 16,
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
@@ -96,62 +97,80 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
         }}
       >
         <div>
-          <span style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--accent)' }}>
+          <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--accent)', letterSpacing: 0.6 }}>
             ROUND {view.round} · ROOM {room.code}
           </span>
-          <h2 style={{ fontSize: '1.45rem', marginTop: 2 }}>{view.phase.replaceAll('_', ' ')}</h2>
+          <h2 style={{ fontSize: '1.4rem', marginTop: 2 }}>{view.phase.replaceAll('_', ' ')}</h2>
         </div>
 
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           {secondsLeft !== null ? (
-            <span className="bloomm-pill" style={{ fontSize: '1rem', color: 'var(--accent)' }}>
-              <Clock size={16} /> {secondsLeft}s
+            <span
+              className="bloomm-pill"
+              style={{
+                fontSize: '0.96rem',
+                fontWeight: 800,
+                color: isLowTime ? '#fb7185' : 'var(--accent)',
+                borderColor: isLowTime ? '#fb7185' : 'var(--border-subtle)',
+                animation: isLowTime ? 'pulseBeacon 1s infinite' : 'none',
+              }}
+            >
+              <Clock size={15} /> {secondsLeft}s
             </span>
           ) : (
             <span className="bloomm-pill">Conductor Paced</span>
           )}
 
           {(isHost || view.myRole === 'CONDUCTOR') && (
-            <button onClick={() => socket.emit('game:stop')} className="bloomm-pill" style={{ color: '#fb7185' }}>
+            <PillButton onClick={() => socket.emit('game:stop')} style={{ color: '#fb7185' }}>
               Stop Game
-            </button>
+            </PillButton>
           )}
 
-          <button
+          <PillButton
             onClick={() => {
               clearActiveRoom();
               socket.emit('room:leave');
               window.location.reload();
             }}
-            className="bloomm-pill"
           >
             <LogOut size={15} /> Exit
-          </button>
+          </PillButton>
         </div>
-      </div>
+      </GlassCard>
 
-      {/* Animated Moon/Sun Sky Arc & Pookie Narrator */}
+      {/* Animated Moon/Sun Sky Arc & Narrator */}
       <SkyArcBanner phase={view.phase} myRole={view.myRole} />
 
       {/* Morning / Vote Headline */}
-      {view.morningHeadline && (
-        <div
-          className="bloomm-card"
-          style={{ padding: '14px 20px', marginBottom: 14, background: 'var(--accent-soft)', fontWeight: 700 }}
-        >
-          {formatHeadline(view.morningHeadline)}
-        </div>
-      )}
+      <AnimatePresence mode="wait">
+        {view.morningHeadline && (
+          <motion.div
+            key={view.morningHeadline}
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={SPRING_GENTLE}
+            className="bloomm-card"
+            style={{
+              padding: '14px 20px',
+              marginBottom: 14,
+              background: 'var(--accent-soft)',
+              borderColor: 'var(--accent)',
+              fontWeight: 700,
+            }}
+          >
+            {formatHeadline(view.morningHeadline)}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Tombstone Last Will Reveal */}
       {view.latestTombstone && (
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bloomm-card"
+        <GlassCard
           style={{
             padding: '14px 20px',
-            marginBottom: 18,
+            marginBottom: 16,
             borderColor: 'var(--accent)',
             display: 'flex',
             alignItems: 'center',
@@ -163,16 +182,22 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
             <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent)' }}>
               LAST WILL OF {nameOf(view.latestTombstone.playerId).toUpperCase()}
             </div>
-            <div style={{ fontStyle: 'italic', marginTop: 2 }}>"{view.latestTombstone.will}"</div>
+            <div style={{ fontStyle: 'italic', marginTop: 2 }}>“{view.latestTombstone.will}”</div>
           </div>
-        </motion.div>
+        </GlassCard>
       )}
 
       {/* Detective Investigation Report */}
       {view.detectiveReport && (
-        <div
-          className="bloomm-card"
-          style={{ padding: '14px 20px', marginBottom: 18, display: 'flex', alignItems: 'center', gap: 10 }}
+        <GlassCard
+          style={{
+            padding: '14px 20px',
+            marginBottom: 16,
+            borderColor: view.detectiveReport.isMafia ? '#fb7185' : '#4ade80',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+          }}
         >
           <Search size={18} color="#38bdf8" />
           <span>
@@ -181,7 +206,7 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
               {view.detectiveReport.isMafia ? 'MAFIA' : 'NOT MAFIA'}
             </strong>
           </span>
-        </div>
+        </GlassCard>
       )}
 
       {/* Human Conductor Controls */}
@@ -189,23 +214,25 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
 
       {/* Winner Banner */}
       {view.phase === 'GAME_OVER' && view.winner && (
-        <motion.div
-          initial={{ scale: 0.92, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          className="bloomm-card"
-          style={{ padding: 26, marginBottom: 18, textAlign: 'center', borderColor: 'var(--accent)' }}
+        <GlassCard
+          style={{
+            padding: 26,
+            marginBottom: 18,
+            textAlign: 'center',
+            borderColor: 'var(--accent)',
+          }}
         >
-          <Trophy size={34} color="var(--accent)" style={{ margin: '0 auto 8px' }} />
+          <Trophy size={36} color="var(--accent)" style={{ margin: '0 auto 8px' }} />
           <h2 style={{ fontSize: '1.7rem' }}>{view.winner} WINS!</h2>
           <p style={{ color: 'var(--text-muted)', marginTop: 4 }}>All secret roles have been revealed below.</p>
-          <button
+          <PillButton
+            variant="primary"
             onClick={() => socket.emit('game:resetToLobby')}
-            className="bloomm-btn-primary"
             style={{ marginTop: 14 }}
           >
             Back to Lobby
-          </button>
-        </motion.div>
+          </PillButton>
+        </GlassCard>
       )}
 
       {/* Secret Role Card */}
@@ -220,14 +247,23 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
           className="bloomm-card"
           style={{
             padding: '12px 16px',
-            marginBottom: 18,
+            marginBottom: 16,
             display: 'flex',
             gap: 10,
             alignItems: 'center',
             flexWrap: 'wrap',
           }}
         >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-muted)' }}>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: '0.8rem',
+              fontWeight: 800,
+              color: 'var(--text-muted)',
+            }}
+          >
             <FileText size={15} /> Last Will:
           </span>
           <input
@@ -238,113 +274,50 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
             className="bloomm-pill"
             style={{ flex: 1, minWidth: 200, cursor: 'text' }}
           />
-          <button type="submit" className="bloomm-pill" style={{ color: 'var(--accent)' }}>
+          <PillButton type="submit" style={{ color: 'var(--accent)' }}>
             {willSaved ? 'Saved ✓' : 'Save Will'}
-          </button>
+          </PillButton>
         </form>
       )}
 
       {/* Skip Debate Majority Button */}
       {view.phase === 'DAY_DEBATE' && view.isAlive && view.myRole !== 'CONDUCTOR' && (
         <div style={{ marginBottom: 14, display: 'flex', justifyContent: 'flex-end' }}>
-          <button
+          <PillButton
+            variant={view.hasSkippedDebate ? 'primary' : 'pill'}
             disabled={view.hasSkippedDebate}
             onClick={() => socket.emit('game:action', { type: 'SKIP_DEBATE' })}
-            className={view.hasSkippedDebate ? 'bloomm-btn-primary' : 'bloomm-pill'}
           >
             <FastForward size={15} />
             {view.hasSkippedDebate
               ? `Ready to Vote (${view.debateSkipCount}/${Math.floor(view.aliveCount / 2) + 1})`
               : `Skip Timer to Vote (${view.debateSkipCount}/${Math.floor(view.aliveCount / 2) + 1})`}
-          </button>
+          </PillButton>
         </div>
       )}
 
       {/* Skip Vote Button during Day Voting */}
       {view.phase === 'DAY_VOTING' && view.isAlive && view.myRole !== 'CONDUCTOR' && (
         <div style={{ marginBottom: 14, display: 'flex', justifyContent: 'flex-end' }}>
-          <button
+          <PillButton
+            variant={view.hasVotedToday && view.selectedTargetId === null ? 'primary' : 'pill'}
             onClick={() => socket.emit('game:action', { type: 'DAY_VOTE', targetId: null })}
-            className={view.hasVotedToday && view.selectedTargetId === null ? 'bloomm-btn-primary' : 'bloomm-pill'}
           >
             Skip Vote (Abstain)
-          </button>
+          </PillButton>
         </div>
       )}
 
-      {/* Player Action Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 14 }}>
-        {view.players.map((p) => {
-          const actionAllowed = canTarget(p.id, p.isAlive);
-          const isSelected = view.selectedTargetId === p.id;
-
-          return (
-            <motion.div
-              key={p.id}
-              layout
-              className="bloomm-card"
-              style={{
-                padding: 16,
-                opacity: p.isAlive ? 1 : 0.65,
-                borderColor: isSelected ? 'var(--accent)' : 'var(--border-subtle)',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                gap: 10,
-              }}
-            >
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 800 }}>
-                    {nameOf(p.id)} {p.id === myId ? '(You)' : ''}
-                  </span>
-                  {!p.isAlive && <Skull size={15} color="var(--text-muted)" />}
-                  {view.phase === 'DAY_VOTING' && p.isAlive && p.hasVoted && (
-                    <span title="Voted" style={{ color: '#4ade80', display: 'inline-flex' }}>
-                      <Check size={15} />
-                    </span>
-                  )}
-                </div>
-
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4 }}>
-                  {p.role === 'UNKNOWN' ? (p.isAlive ? 'Alive' : 'Eliminated') : p.role}
-                </div>
-
-                {p.revealedWill && (
-                  <div
-                    style={{
-                      marginTop: 8,
-                      padding: '6px 8px',
-                      borderRadius: 10,
-                      background: 'var(--bg-pill)',
-                      fontSize: '0.75rem',
-                      fontStyle: 'italic',
-                    }}
-                  >
-                    "{p.revealedWill}"
-                  </div>
-                )}
-              </div>
-
-              {view.phase === 'DAY_VOTING' && p.votesReceived > 0 && (
-                <span className="bloomm-pill" style={{ width: 'fit-content', fontSize: '0.75rem' }}>
-                  <Vote size={12} /> {p.votesReceived} {p.votesReceived === 1 ? 'vote' : 'votes'}
-                </span>
-              )}
-
-              {actionAllowed && (
-                <button
-                  onClick={() => selectTarget(p.id)}
-                  className={isSelected ? 'bloomm-btn-primary' : 'bloomm-pill'}
-                  style={{ width: '100%', justifyContent: 'center', marginTop: 4 }}
-                >
-                  <CheckCircle2 size={14} /> {isSelected ? 'Selected' : 'Select'}
-                </button>
-              )}
-            </motion.div>
-          );
-        })}
-      </div>
+      {/* Staggered Player Action Grid */}
+      <MafiaPlayerGrid
+        players={view.players}
+        phase={view.phase}
+        myId={myId}
+        selectedTargetId={view.selectedTargetId}
+        nameOf={nameOf}
+        canTarget={canTarget}
+        onSelectTarget={selectTarget}
+      />
     </div>
   );
 }
