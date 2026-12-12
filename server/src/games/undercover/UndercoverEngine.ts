@@ -375,6 +375,15 @@ export class UndercoverEngine implements IGameEngine<InternalUndercoverState, Un
         continue;
       }
 
+      if (state.phase === 'WORD_REVEAL') {
+        matrix[id] = {
+          canSpeakTo: isConductor ? aliveIds.filter((a) => a !== id) : [],
+          canHearFrom: aliveIds.filter((a) => a !== id),
+          isGhostChannel: false,
+        };
+        continue;
+      }
+
       if (state.phase === 'CLUE_ROUND' && activeSpeakerId) {
         const canTalk = isConductor || id === activeSpeakerId;
         matrix[id] = {

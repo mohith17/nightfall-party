@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useRoomSync } from './socket/useRoomSync';
 import { useVoiceRoom } from './voice/useVoiceRoom';
 import { useSystemAudioCue } from './audio/useSystemAudioCue';
+import { applyDocumentTheme } from './ui/theme/themeRegistry';
 import { HomePage } from './pages/HomePage';
 import { LobbyView } from './components/lobby/LobbyView';
 import { MafiaBoard } from './components/games/mafia/MafiaBoard';
@@ -11,29 +12,6 @@ import { FaceOffCamStrip } from './components/voice/FaceOffCamStrip';
 import { ChatAndPollDrawer } from './components/chat/ChatAndPollDrawer';
 import { PartyOverlay } from './components/party/PartyOverlay';
 
-const THEME_VARS: Record<string, Record<string, string>> = {
-  'midnight-slate': {
-    '--bg-page': '#0b1120',
-    '--bg-card': '#151f32',
-    '--bg-pill': '#1e293b',
-    '--text-primary': '#f8fafc',
-    '--text-muted': '#94a3b8',
-    '--border-subtle': 'rgba(148, 163, 184, 0.22)',
-    '--accent': '#818cf8',
-    '--accent-soft': 'rgba(129, 140, 248, 0.18)',
-  },
-  'burgundy-noir': {
-    '--bg-page': '#1a0a10',
-    '--bg-card': '#29111b',
-    '--bg-pill': '#381725',
-    '--text-primary': '#fdf2f8',
-    '--text-muted': '#f9a8d4',
-    '--border-subtle': 'rgba(244, 114, 182, 0.24)',
-    '--accent': '#fb7185',
-    '--accent-soft': 'rgba(251, 113, 133, 0.18)',
-  },
-};
-
 export function App() {
   const { payload, myId, error } = useRoomSync();
   const [exitedRoomCode, setExitedRoomCode] = useState<string | null>(null);
@@ -42,7 +20,6 @@ export function App() {
   const [chaosModalOpen, setChaosModalOpen] = useState(false);
   const [lastSeenChatCount, setLastSeenChatCount] = useState(0);
 
-  // Clear exitedRoomCode once server drops the old room or user joins a different room
   useEffect(() => {
     if (!payload) {
       setExitedRoomCode(null);
@@ -54,36 +31,9 @@ export function App() {
   const activePayload =
     payload && payload.room.code !== exitedRoomCode ? payload : null;
 
-  // Apply Pastel / Burgundy / Midnight CSS theme variables directly
   const activeTheme = activePayload?.room.theme ?? 'pastel-cream';
   useEffect(() => {
-    const root = document.documentElement;
-    root.dataset.theme = activeTheme;
-
-    const allKeys = [
-      '--bg-page',
-      '--bg-card',
-      '--bg-pill',
-      '--text-primary',
-      '--text-muted',
-      '--border-subtle',
-      '--accent',
-      '--accent-soft',
-    ];
-    const overrides = THEME_VARS[activeTheme];
-    if (overrides) {
-      for (const [k, v] of Object.entries(overrides)) {
-        root.style.setProperty(k, v);
-      }
-      document.body.style.background = overrides['--bg-page'];
-      document.body.style.color = overrides['--text-primary'];
-    } else {
-      for (const k of allKeys) {
-        root.style.removeProperty(k);
-      }
-      document.body.style.background = '';
-      document.body.style.color = '';
-    }
+    applyDocumentTheme(activeTheme);
   }, [activeTheme]);
 
   const inRoom = Boolean(activePayload?.room);
