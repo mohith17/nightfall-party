@@ -1,6 +1,16 @@
+export type ThemeId = 'pastel-cream' | 'burgundy-noir' | 'midnight-slate';
 export type ConductorMode = 'SYSTEM' | 'HUMAN';
-export type ThemeId = 'pastel-cream' | 'burgundy-noir' | 'midnight-velvet';
+export type RoomStatus = 'LOBBY' | 'IN_GAME';
 export type ChatChannel = 'PUBLIC' | 'MAFIA' | 'GHOST';
+
+export type VoiceHealthStatus =
+  | 'HEALTHY'
+  | 'CONNECTING'
+  | 'MIC_BLOCKED'
+  | 'MIC_BUSY'
+  | 'NO_MIC'
+  | 'AUTOPLAY_BLOCKED'
+  | 'SFU_FAILED';
 
 export interface MafiaSettings {
   mafiaCount: number;
@@ -10,13 +20,15 @@ export interface MafiaSettings {
 }
 
 export interface Player {
-  id: string; // Persistent sessionToken so browser refresh keeps your seat & role
+  id: string;
   name: string;
   avatarSeed: string;
   isHost: boolean;
   isConductor: boolean;
   isConnected: boolean;
   isMuted: boolean;
+  inWaitingLounge?: boolean;
+  voiceHealth?: VoiceHealthStatus;
 }
 
 export interface ChatMessage {
@@ -46,7 +58,7 @@ export interface RoomState {
   gameId: string;
   theme: ThemeId;
   conductorMode: ConductorMode;
-  status: 'LOBBY' | 'IN_GAME' | 'ENDED';
+  status: RoomStatus;
   players: Player[];
   maxPlayers: number;
   mafiaSettings: MafiaSettings;

@@ -5,6 +5,7 @@ import {
   RoomPoll,
   RoomState,
   ThemeId,
+  VoiceHealthStatus,
 } from '../contracts/room.types.js';
 import { GamePhaseSnapshot } from '../contracts/gameEngine.js';
 import {
@@ -47,6 +48,7 @@ export interface ClientToServerEvents {
   'room:leave': () => void;
   'room:kick': (targetId: string) => void;
   'room:transferHost': (targetId: string) => void;
+  'room:switchGame': (gameId: string) => void;
   'room:setChaosMutator': (mutator: ChaosMutatorId) => void;
   'room:updateSettings': (payload: {
     conductorMode?: ConductorMode;
@@ -68,6 +70,8 @@ export interface ClientToServerEvents {
   'voice:resync': () => void;
   'voice:reportSpeaking': (deltaMs: number) => void;
   'voice:toggleMute': (isMuted: boolean) => void;
+  'voice:reportHealth': (status: VoiceHealthStatus) => void;
+  'voice:nudgePlayer': (targetId: string) => void;
   'party:react': (emoji: string) => void;
   'party:sound': (cue: SoundCueId) => void;
   'party:toggleSus': (targetId: string) => void;
@@ -80,6 +84,7 @@ export interface ServerToClientEvents {
   'room:error': (message: string) => void;
   'room:kicked': (reason: string) => void;
   'voice:matrixUpdated': () => void;
+  'voice:nudged': (payload: { fromName: string }) => void;
   'party:reaction': (payload: ReactionEvent) => void;
   'party:soundCue': (payload: SoundCueEvent) => void;
   'party:ghostOmen': (payload: GhostOmenEvent) => void;

@@ -1,13 +1,28 @@
 import { SoundCueId } from '@nightfall/shared';
 
 let audioCtx: AudioContext | null = null;
+let sfxMasterVolume = (() => {
+  if (typeof window === 'undefined') return 0.7;
+  const raw = localStorage.getItem('nightfall_sfx_volume');
+  const parsed = raw !== null ? Number(raw) : 0.7;
+  return Number.isFinite(parsed) ? Math.min(1, Math.max(0, parsed)) : 0.7;
+})();
 
-function getCtx(): AudioContext | null {
+export function getSfxVolume(): number {
+  return Math.round(sfxMasterVolume * 100);
+}
+
+export function setSfxVolume(percent: number): void {
+  sfxMasterVolume = Math.min(1, Math.max(0, percent / 100));
+  if (typeof window !== 'undefined') {
+    localStorage.setItem('nightfall_sfx_volume', String(sfxMasterVolume));
+  }
+}
+
+function getContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   if (!audioCtx) {
-    const Ctx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (Ctx) audioCtx = new Ctx();
   }
   if (audioCtx && audioCtx.state === 'suspended') {
@@ -16,167 +31,68 @@ function getCtx(): AudioContext | null {
   return audioCtx;
 }
 
-export function playPartySound(cue: SoundCueId | 'OMEN'): void {
-  const ctx = getCtx();
-  if (!ctx) return;
-  const now = ctx.currentTime;
+function playTone(
+  freq: number,
+  durationSec: number,
+  type: OscillatorType = 'sine',
+  gainScale = 0.25,
+  delaySec = 0
+): void {
+  const ctx = getContext();
+  if (!ctx || sfxMasterVolume <= 0.01) return;
 
+  const now = ctx.currentTime + delaySec;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, now);
+
+  const peak = Math.max(0.001, gainScale * sfxMasterVolume);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(peak, now + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + durationSec + 0.03);
+}
+
+export function playPartySound(cue: SoundCueId | string): void {
   if (cue === 'GAVEL') {
-    [0, 0.14].forEach((offset) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(175, now + offset);
-      osc.frequency.exponentialRampToValueAtTime(52, now + offset + 0.11);
-      gain.gain.setValueAtTime(0.45, now + offset);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.12);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + offset);
-      osc.stop(now + offset + 0.13);
-    });
-  } else if (cue === 'BASS_DROP') {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(130, now);
-    osc.frequency.exponentialRampToValueAtTime(34, now + 0.75);
-    gain.gain.setValueAtTime(0.28, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.82);
-  } else if (cue === 'CRICKETS') {
-    [0, 0.12, 0.45, 0.57].forEach((offset) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(4200, now + offset);
-      osc.frequency.setValueAtTime(4650, now + offset + 0.04);
-      gain.gain.setValueAtTime(0.09, now + offset);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.08);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + offset);
-      osc.stop(now + offset + 0.09);
-    });
+    playTone(180, 0.14, 'triangle', 0.4, 0);
+    playTone(130, 0.22, 'triangle', 0.45, 0.16);
   } else if (cue === 'DRUM_ROLL') {
-    // Rapid accelerating snare hits + final crash
-    const hits = 16;
-    for (let i = 0; i < hits; i++) {
-      const t = now + i * 0.065;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(160 + i * 4, t);
-      osc.frequency.exponentialRampToValueAtTime(75, t + 0.05);
-      const vol = 0.08 + (i / hits) * 0.25;
-      gain.gain.setValueAtTime(vol, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.06);
+    for (let i = 0; i < 6; i++) {
+      playTone(140 + i * 12, 0.08, 'triangle', 0.25, i * 0.08);
     }
-    // Final crash hit
-    const crashTime = now + hits * 0.065;
-    const bufferSize = Math.floor(ctx.sampleRate * 0.45);
-    const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = noiseBuffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
-    const noise = ctx.createBufferSource();
-    noise.buffer = noiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.value = 1800;
-    const crashGain = ctx.createGain();
-    crashGain.gain.setValueAtTime(0.28, crashTime);
-    crashGain.gain.exponentialRampToValueAtTime(0.001, crashTime + 0.42);
-    noise.connect(filter);
-    filter.connect(crashGain);
-    crashGain.connect(ctx.destination);
-    noise.start(crashTime);
+  } else if (cue === 'BASS_DROP') {
+    playTone(95, 0.55, 'sawtooth', 0.32, 0);
+    playTone(55, 0.65, 'sine', 0.42, 0.08);
+  } else if (cue === 'CRICKETS') {
+    playTone(4200, 0.06, 'sine', 0.12, 0);
+    playTone(4200, 0.06, 'sine', 0.12, 0.09);
+    playTone(4200, 0.06, 'sine', 0.12, 0.35);
   } else if (cue === 'SAD_TROMBONE') {
-    // Classic Wah-Wah-Wah-Waaah comedy fail horn
-    const notes = [
-      { freq: 293.66, start: 0, dur: 0.24 },
-      { freq: 277.18, start: 0.26, dur: 0.24 },
-      { freq: 261.63, start: 0.52, dur: 0.24 },
-      { freq: 246.94, start: 0.78, dur: 0.65 },
-    ];
-    notes.forEach((n, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(n.freq, now + n.start);
-      if (idx === 3) {
-        osc.frequency.linearRampToValueAtTime(222, now + n.start + n.dur);
-      }
-      gain.gain.setValueAtTime(0.18, now + n.start);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + n.start + n.dur);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + n.start);
-      osc.stop(now + n.start + n.dur + 0.02);
-    });
+    playTone(293.66, 0.24, 'sawtooth', 0.24, 0);
+    playTone(277.18, 0.24, 'sawtooth', 0.24, 0.26);
+    playTone(261.63, 0.24, 'sawtooth', 0.24, 0.52);
+    playTone(246.94, 0.52, 'sawtooth', 0.26, 0.78);
   } else if (cue === 'AIRHORN') {
-    // Triple stadium hype horn
-    [0, 0.14, 0.28].forEach((offset, idx) => {
-      const dur = idx === 2 ? 0.52 : 0.11;
-      [480, 605].forEach((freq) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(freq, now + offset);
-        gain.gain.setValueAtTime(0.14, now + offset);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now + offset);
-        osc.stop(now + offset + dur + 0.02);
-      });
-    });
+    playTone(440, 0.32, 'sawtooth', 0.32, 0);
+    playTone(554.37, 0.32, 'sawtooth', 0.28, 0);
   } else if (cue === 'BOING') {
-    // Bouncy cartoon spring for sus excuses
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(160, now);
-    osc.frequency.exponentialRampToValueAtTime(620, now + 0.14);
-    osc.frequency.exponentialRampToValueAtTime(240, now + 0.28);
-    osc.frequency.exponentialRampToValueAtTime(510, now + 0.42);
-    gain.gain.setValueAtTime(0.32, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.5);
+    playTone(220, 0.28, 'sine', 0.3, 0);
+    playTone(390, 0.22, 'sine', 0.26, 0.12);
   } else if (cue === 'VINE_BOOM') {
-    // Punchy sub-thud
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(140, now);
-    osc.frequency.exponentialRampToValueAtTime(32, now + 0.45);
-    gain.gain.setValueAtTime(0.6, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.52);
-  } else if (cue === 'GASP' || cue === 'OMEN') {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(cue === 'OMEN' ? 240 : 320, now);
-    osc.frequency.exponentialRampToValueAtTime(cue === 'OMEN' ? 580 : 190, now + 0.65);
-    gain.gain.setValueAtTime(0.01, now);
-    gain.gain.linearRampToValueAtTime(0.2, now + 0.25);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.72);
+    playTone(68, 0.6, 'sine', 0.5, 0);
+  } else if (cue === 'OMEN') {
+    playTone(329.63, 0.45, 'sine', 0.22, 0);
+    playTone(311.13, 0.55, 'sine', 0.22, 0.25);
+  } else {
+    playTone(523.25, 0.16, 'sine', 0.18, 0);
+    playTone(659.25, 0.22, 'sine', 0.18, 0.12);
   }
 }
+
+export const playSystemCue = playPartySound;

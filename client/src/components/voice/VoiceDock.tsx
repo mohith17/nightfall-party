@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Check,
-  Headphones,
   MessageSquare,
   Mic,
   MicOff,
   Radio,
   RefreshCw,
   Share2,
+  Sliders,
   Sparkles,
   Video,
   VideoOff,
@@ -28,19 +28,18 @@ interface VoiceDockProps {
   isNightPhase: boolean;
   isMuted: boolean;
   isCamOn: boolean;
-  camError?: string | null;
   isSpeaking: boolean;
   voiceNote: string;
   sfuConnected: boolean;
   isReconnectingVoice: boolean;
-  isTestingAudio: boolean;
   unreadChatCount: number;
   chatOpen: boolean;
   vibesOpen: boolean;
+  onInspectPlayerVoice: (player: Player) => void;
+  onOpenAudioKit: () => void;
   onToggleMute: () => void;
   onToggleCam: () => void;
   onReconnectVoice: () => void;
-  onToggleTestAudio: () => void;
   onToggleChat: () => void;
   onToggleVibes: () => void;
 }
@@ -57,19 +56,18 @@ export function VoiceDock({
   isNightPhase,
   isMuted,
   isCamOn,
-  camError,
   isSpeaking,
   voiceNote,
   sfuConnected,
   isReconnectingVoice,
-  isTestingAudio,
   unreadChatCount,
   chatOpen,
   vibesOpen,
+  onInspectPlayerVoice,
+  onOpenAudioKit,
   onToggleMute,
   onToggleCam,
   onReconnectVoice,
-  onToggleTestAudio,
   onToggleChat,
   onToggleVibes,
 }: VoiceDockProps) {
@@ -129,23 +127,7 @@ export function VoiceDock({
         boxShadow: '0 -8px 28px rgba(0, 0, 0, 0.12)',
       }}
     >
-      {camError && (
-        <div
-          style={{
-            fontSize: '0.73rem',
-            fontWeight: 700,
-            color: '#e11d48',
-            background: 'rgba(225, 29, 72, 0.12)',
-            padding: '5px 10px',
-            borderRadius: 10,
-            textAlign: 'center',
-          }}
-        >
-          {camError}
-        </div>
-      )}
-
-      {/* Row 1: Live Voice Roster Bar */}
+      {/* Row 1: Clickable Voice Roster Bar (Tap any chip for volume & red-dot diagnostics) */}
       <div
         style={{
           display: 'flex',
@@ -170,11 +152,30 @@ export function VoiceDock({
 
         {players.map((p) => {
           const inVoice = connectedSet.has(p.id);
-          const talking = speakingSet.has(p.id) && !p.isMuted;
+          const health = p.voiceHealth ?? (inVoice ? 'HEALTHY' : 'CONNECTING');
+          const hasError =
+            health === 'MIC_BLOCKED' ||
+            health === 'MIC_BUSY' ||
+            health === 'NO_MIC' ||
+            health === 'SFU_FAILED' ||
+            (!inVoice && health !== 'CONNECTING');
+          const hasWarn = health === 'AUTOPLAY_BLOCKED' || health === 'CONNECTING';
+          const talking = speakingSet.has(p.id) && !p.isMuted && !hasError;
+
+          const dotColor = talking
+            ? '#16a34a'
+            : hasError
+              ? '#fb7185'
+              : hasWarn
+                ? '#f59e0b'
+                : '#22c55e';
+
           return (
-            <span
+            <button
               key={p.id}
-              title={inVoice ? `${p.name} connected to voice` : `${p.name} not linked to voice yet`}
+              type="button"
+              onClick={() => onInspectPlayerVoice(p)}
+              title="Tap to inspect voice status or adjust volume"
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -184,20 +185,21 @@ export function VoiceDock({
                 fontSize: '0.72rem',
                 fontWeight: 700,
                 whiteSpace: 'nowrap',
+                cursor: 'pointer',
+                fontFamily: 'inherit',
                 background: talking
                   ? 'rgba(22, 163, 74, 0.16)'
-                  : inVoice
-                    ? 'var(--bg-pill)'
-                    : 'transparent',
+                  : hasError
+                    ? 'rgba(251, 113, 133, 0.14)'
+                    : 'var(--bg-pill)',
                 border: `1px solid ${
                   talking
                     ? '#16a34a'
-                    : inVoice
-                      ? 'var(--border-subtle)'
-                      : 'rgba(244, 63, 94, 0.35)'
+                    : hasError
+                      ? 'rgba(251, 113, 133, 0.5)'
+                      : 'var(--border-subtle)'
                 }`,
-                color: inVoice ? 'var(--text-primary)' : 'var(--text-muted)',
-                opacity: inVoice ? 1 : 0.72,
+                color: 'var(--text-primary)',
               }}
             >
               <span
@@ -205,17 +207,18 @@ export function VoiceDock({
                   width: 7,
                   height: 7,
                   borderRadius: '50%',
-                  background: talking ? '#16a34a' : inVoice ? '#22c55e' : '#fb7185',
+                  background: dotColor,
                   boxShadow: talking ? '0 0 8px #16a34a' : 'none',
                 }}
               />
               {p.id === myId ? `${p.name} (You)` : p.name}
-            </span>
+              {p.inWaitingLounge ? ' ⏳' : ''}
+            </button>
           );
         })}
       </div>
 
-      {/* Row 2: Unified Phase, Resync, Cam, Mic, Vibes & Chat Controls */}
+      {/* Row 2: Unified Phase, Audio Kit, Resync, Cam, Mic, Vibes & Chat Controls */}
       <div
         style={{
           display: 'flex',
@@ -273,18 +276,13 @@ export function VoiceDock({
         <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginLeft: 'auto' }}>
           <button
             type="button"
-            onClick={onToggleTestAudio}
-            title="Test your mic & speaker echo"
+            onClick={onOpenAudioKit}
+            title="Studio Audio Kit: mic/speaker switcher & per-player volume"
             className="bloomm-pill"
-            style={{
-              padding: '6px 9px',
-              fontSize: '0.71rem',
-              borderColor: isTestingAudio ? 'var(--accent)' : 'var(--border-subtle)',
-              color: isTestingAudio ? 'var(--accent)' : 'var(--text-primary)',
-            }}
+            style={{ padding: '6px 9px', fontSize: '0.71rem', fontWeight: 700 }}
           >
-            <Headphones size={13} />
-            {isTestingAudio ? 'Stop' : 'Test'}
+            <Sliders size={13} />
+            Audio
           </button>
 
           <button
@@ -321,7 +319,7 @@ export function VoiceDock({
             }}
           >
             {isMuted || isDeafenedByPhase ? <MicOff size={14} /> : <Mic size={14} />}
-            {isDeafenedByPhase ? 'Locked' : isMuted ? 'Muted' : 'Mic Live'}
+            {isDeafenedByPhase ? 'Listen Only' : isMuted ? 'Muted' : 'Mic Live'}
           </button>
 
           <button

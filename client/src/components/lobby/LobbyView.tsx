@@ -1,4 +1,4 @@
-import { Bot, Crown, Play, UserCheck, Zap } from 'lucide-react';
+import { Bot, Crown, EyeOff, Moon, Play, Radio, ShieldCheck, UserCheck, Zap } from 'lucide-react';
 import { ChaosMutatorId, RoomState } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
 import { GlassCard } from '../../ui/primitives/GlassCard';
@@ -23,6 +23,13 @@ const CHAOS_LABELS: Record<ChaosMutatorId, string> = {
   ANONYMOUS_WHISPER: '🕵️ Anon Whisper',
   KARMA_TRAP: '💣 Karma Trap',
 };
+
+const SWITCHABLE_GAMES = [
+  { id: 'mafia', label: 'Mafia', icon: <Moon size={13} /> },
+  { id: 'undercover', label: 'Undercover', icon: <EyeOff size={13} /> },
+  { id: 'avalon', label: 'Secret Council', icon: <ShieldCheck size={13} /> },
+  { id: 'wavelength', label: 'Vibe Dial', icon: <Radio size={13} /> },
+];
 
 export function LobbyView({
   room,
@@ -53,6 +60,42 @@ export function LobbyView({
         myName={me?.name ?? ''}
         onExitRoom={onExitRoom}
       />
+
+      {/* In-Lobby Game Switcher (Host Switches Mode Without Leaving Room or Changing Theme) */}
+      <GlassCard
+        style={{
+          padding: '11px 16px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 8,
+        }}
+      >
+        <span style={{ fontSize: '0.73rem', fontWeight: 800, color: 'var(--text-muted)' }}>
+          {amIHost ? 'SWITCH GAME:' : 'SELECTED GAME:'}
+        </span>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {SWITCHABLE_GAMES.map((g) => {
+            const active = room.gameId === g.id;
+            return (
+              <PillButton
+                key={g.id}
+                active={active}
+                disabled={!amIHost}
+                onClick={() => socket.emit('room:switchGame', g.id)}
+                style={{
+                  padding: '5px 11px',
+                  fontSize: '0.75rem',
+                  opacity: amIHost || active ? 1 : 0.72,
+                }}
+              >
+                {g.icon} {g.label}
+              </PillButton>
+            );
+          })}
+        </div>
+      </GlassCard>
 
       <GlassCard
         style={{

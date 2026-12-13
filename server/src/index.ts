@@ -113,6 +113,9 @@ io.on('connection', (socket) => {
   socket.on('room:leave', () => void leaveExplicitly());
   socket.on('room:kick', (targetId) => void getRoom()?.kickPlayer(myPlayerId(), targetId));
   socket.on('room:transferHost', (targetId) => void getRoom()?.transferHost(myPlayerId(), targetId));
+  socket.on('room:switchGame', (nextGameId) => void getRoom()?.switchGame(myPlayerId(), nextGameId));
+  socket.on('voice:reportHealth', (status) => void getRoom()?.reportVoiceHealth(myPlayerId(), status));
+  socket.on('voice:nudgePlayer', (targetId) => getRoom()?.nudgePlayerVoice(myPlayerId(), targetId));
   socket.on('room:setChaosMutator', (mutator) => void getRoom()?.setChaosMutator(myPlayerId(), mutator));
   socket.on('room:updateSettings', (s) => void getRoom()?.updateSettings(myPlayerId(), s));
   socket.on('room:claimConductor', () => void getRoom()?.claimConductor(myPlayerId()));
@@ -145,6 +148,9 @@ io.on('connection', (socket) => {
   socket.on('voice:resync', triggerVoiceSync);
   socket.on('voice:reportSpeaking', (deltaMs) => getRoom()?.recordSpeaking(myPlayerId(), deltaMs));
   socket.on('voice:toggleMute', (isMuted) => void getRoom()?.toggleMute(myPlayerId(), isMuted));
+  socket.on('room:switchGame', (nextGameId) => void getRoom()?.switchGame(myPlayerId(), nextGameId));
+  socket.on('voice:reportHealth', (status) => void getRoom()?.reportVoiceHealth(myPlayerId(), status));
+  socket.on('voice:nudgePlayer', (targetId) => getRoom()?.nudgePlayerVoice(myPlayerId(), targetId));
 
   // Party & Chaos Events
   socket.on('party:react', (emoji) => getRoom()?.sendReaction(myPlayerId(), emoji));

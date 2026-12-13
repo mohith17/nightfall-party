@@ -24,7 +24,14 @@ export class RoomRegistry {
   createRoom(host: Player, gameId: string): RoomInstance {
     const engine = this.games.get(gameId);
     const code = this.generateCode();
-    const room = new RoomInstance(code, host, engine, this.io, this.onVoiceMatrixChanged);
+    const room = new RoomInstance(
+      code,
+      host,
+      engine,
+      (nextGameId) => this.games.get(nextGameId),
+      this.io,
+      this.onVoiceMatrixChanged
+    );
     this.rooms.set(code, room);
     return room;
   }

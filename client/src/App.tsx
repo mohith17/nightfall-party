@@ -1,16 +1,21 @@
 import { useEffect, useState } from 'react';
+import { Player } from '@nightfall/shared';
+import { socket } from './socket/socketClient';
 import { useRoomSync } from './socket/useRoomSync';
 import { useVoiceRoom } from './voice/useVoiceRoom';
 import { useSystemAudioCue } from './audio/useSystemAudioCue';
 import { applyDocumentTheme } from './ui/theme/themeRegistry';
 import { HomePage } from './pages/HomePage';
 import { LobbyView } from './components/lobby/LobbyView';
+import { WaitingLoungeView } from './components/lobby/WaitingLoungeView';
 import { MafiaBoard } from './components/games/mafia/MafiaBoard';
 import { UndercoverBoard } from './components/games/undercover/UndercoverBoard';
 import { AvalonBoard } from './components/games/avalon/AvalonBoard';
 import { VibeDialBoard } from './components/games/wavelength/VibeDialBoard';
 import { VoiceDock } from './components/voice/VoiceDock';
 import { FaceOffCamStrip } from './components/voice/FaceOffCamStrip';
+import { AudioKitModal } from './components/voice/AudioKitModal';
+import { VoiceHealthModal } from './components/voice/VoiceHealthModal';
 import { ChatAndPollDrawer } from './components/chat/ChatAndPollDrawer';
 import { PartyOverlay } from './components/party/PartyOverlay';
 
@@ -20,6 +25,9 @@ export function App() {
   const [chatOpen, setChatOpen] = useState(false);
   const [vibeTrayOpen, setVibeTrayOpen] = useState(false);
   const [chaosModalOpen, setChaosModalOpen] = useState(false);
+  const [audioKitOpen, setAudioKitOpen] = useState(false);
+  const [inspectedPlayerId, setInspectedPlayerId] = useState<string | null>(null);
+  const [nudgeBanner, setNudgeBanner] = useState<string | null>(null);
   const [lastSeenChatCount, setLastSeenChatCount] = useState(0);
 
   useEffect(() => {
@@ -30,6 +38,18 @@ export function App() {
     }
   }, [payload, exitedRoomCode]);
 
+  useEffect(() => {
+    const onNudged = ({ fromName }: { fromName: string }) => {
+      setNudgeBanner(`${fromName} nudged you to check your mic/audio!`);
+      setInspectedPlayerId(myId);
+      window.setTimeout(() => setNudgeBanner(null), 5000);
+    };
+    socket.on('voice:nudged', onNudged);
+    return () => {
+      socket.off('voice:nudged', onNudged);
+    };
+  }, [myId]);
+
   const activePayload =
     payload && payload.room.code !== exitedRoomCode ? payload : null;
 
@@ -39,8 +59,12 @@ export function App() {
   }, [activeTheme]);
 
   const inRoom = Boolean(activePayload?.room);
-  const chatCount = activePayload?.chat.length ?? 0;
+  const me = activePayload?.room.players.find((p) => p.id === myId);
+  const isInWaitingLounge = Boolean(
+    activePayload?.room.status === 'IN_GAME' && me?.inWaitingLounge
+  );
 
+  const chatCount = activePayload?.chat.length ?? 0;
   useEffect(() => {
     if (chatOpen) setLastSeenChatCount(chatCount);
   }, [chatOpen, chatCount]);
@@ -54,9 +78,10 @@ export function App() {
 
   const myPermissions = activePayload?.phase?.voiceMatrix[myId];
   const isDeafenedByPhase = Boolean(
-    activePayload?.room.status === 'IN_GAME' &&
-      myPermissions &&
-      myPermissions.canSpeakTo.length === 0
+    isInWaitingLounge ||
+      (activePayload?.room.status === 'IN_GAME' &&
+        myPermissions &&
+        myPermissions.canSpeakTo.length === 0)
   );
 
   const allowedSpeakerIds = activePayload
@@ -105,15 +130,35 @@ export function App() {
   }
 
   const gameViewObj = (activePayload?.gameView ?? {}) as { myRole?: string; isAlive?: boolean };
+  const inspectedPlayer: Player | null =
+    activePayload?.room.players.find((p) => p.id === inspectedPlayerId) ?? null;
+
+  const handleExitRoom = () => {
+    setChatOpen(false);
+    setVibeTrayOpen(false);
+    setChaosModalOpen(false);
+    setAudioKitOpen(false);
+    setInspectedPlayerId(null);
+    if (activePayload) setExitedRoomCode(activePayload.room.code);
+  };
 
   return (
     <>
       {error && (
         <div
           className="bloomm-pill"
-          style={{ position: 'fixed', top: 16, right: 16, background: 'var(--accent)', color: '#fff', zIndex: 70 }}
+          style={{ position: 'fixed', top: 16, right: 16, background: 'var(--accent)', color: '#fff', zIndex: 92 }}
         >
           {error}
+        </div>
+      )}
+
+      {nudgeBanner && (
+        <div
+          className="bloomm-pill"
+          style={{ position: 'fixed', top: 16, left: '50%', transform: 'translateX(-50%)', background: '#f59e0b', color: '#111827', fontWeight: 800, zIndex: 92 }}
+        >
+          {nudgeBanner}
         </div>
       )}
 
@@ -130,7 +175,14 @@ export function App() {
             isNightPhase={isNightPhase}
           />
 
-          {activePayload.room.status === 'IN_GAME' && activePayload.phase ? (
+          {isInWaitingLounge ? (
+            <WaitingLoungeView
+              room={activePayload.room}
+              phase={activePayload.phase}
+              myId={myId}
+              onExitRoom={handleExitRoom}
+            />
+          ) : activePayload.room.status === 'IN_GAME' && activePayload.phase ? (
             activePayload.room.gameId === 'undercover' ? (
               <UndercoverBoard
                 room={activePayload.room}
@@ -167,12 +219,7 @@ export function App() {
               mySpeaking={voice.isSpeaking}
               activeMutator={chaosState.activeMutator}
               onOpenChaosModal={() => setChaosModalOpen(true)}
-              onExitRoom={() => {
-                setChatOpen(false);
-                setVibeTrayOpen(false);
-                setChaosModalOpen(false);
-                setExitedRoomCode(activePayload.room.code);
-              }}
+              onExitRoom={handleExitRoom}
             />
           )}
 
@@ -180,7 +227,7 @@ export function App() {
             gameId={activePayload.room.gameId}
             players={activePayload.room.players}
             myId={myId}
-            isInGame={activePayload.room.status === 'IN_GAME'}
+            isInGame={activePayload.room.status === 'IN_GAME' && !isInWaitingLounge}
             phaseName={phaseName}
             myRole={gameViewObj.myRole ?? 'CIVILIAN'}
             isAlive={gameViewObj.isAlive ?? true}
@@ -200,7 +247,13 @@ export function App() {
             myId={myId}
             connectedVoiceIds={voice.connectedVoiceIds}
             speakingIds={voice.speakingIds}
-            phaseLabel={activePayload.phase ? activePayload.phase.phaseName.replaceAll('_', ' ') : 'LOBBY VOICE'}
+            phaseLabel={
+              isInWaitingLounge
+                ? 'WAITING LOUNGE'
+                : activePayload.phase
+                  ? activePayload.phase.phaseName.replaceAll('_', ' ')
+                  : 'LOBBY VOICE'
+            }
             isDeafenedByPhase={isDeafenedByPhase}
             isNightPhase={isNightPhase}
             isMuted={voice.isMuted}
@@ -209,14 +262,14 @@ export function App() {
             voiceNote={voice.voiceNote}
             sfuConnected={voice.sfuConnected}
             isReconnectingVoice={voice.isReconnectingVoice}
-            isTestingAudio={voice.isTestingAudio}
             unreadChatCount={unreadChatCount}
             chatOpen={chatOpen}
             vibesOpen={vibeTrayOpen}
+            onInspectPlayerVoice={(player) => setInspectedPlayerId(player.id)}
+            onOpenAudioKit={() => setAudioKitOpen(true)}
             onToggleMute={voice.toggleMute}
             onToggleCam={voice.toggleCam}
             onReconnectVoice={voice.reconnectVoice}
-            onToggleTestAudio={() => void voice.toggleTestAudio()}
             onToggleChat={() => {
               setVibeTrayOpen(false);
               setChatOpen((v) => !v);
@@ -225,6 +278,41 @@ export function App() {
               setChatOpen(false);
               setVibeTrayOpen((v) => !v);
             }}
+          />
+
+          <AudioKitModal
+            open={audioKitOpen}
+            onClose={() => setAudioKitOpen(false)}
+            players={activePayload.room.players}
+            myId={myId}
+            inputDevices={voice.inputDevices}
+            outputDevices={voice.outputDevices}
+            selectedInputId={voice.selectedInputId}
+            selectedOutputId={voice.selectedOutputId}
+            peerVolumes={voice.peerVolumes}
+            dspOptions={voice.dspOptions}
+            isTestingAudio={voice.isTestingAudio}
+            isReconnectingVoice={voice.isReconnectingVoice}
+            onSelectInput={(id) => void voice.selectInputDevice(id)}
+            onSelectOutput={(id) => void voice.selectOutputDevice(id)}
+            onChangePeerVolume={voice.setPeerVolume}
+            onChangeDsp={voice.setDspOptions}
+            onToggleTestAudio={() => void voice.toggleTestAudio()}
+            onReconnectVoice={voice.reconnectVoice}
+          />
+
+          <VoiceHealthModal
+            targetPlayer={inspectedPlayer}
+            myId={myId}
+            inLiveKit={inspectedPlayer ? voice.connectedVoiceIds.includes(inspectedPlayer.id) : false}
+            peerVolume={inspectedPlayer ? (voice.peerVolumes[inspectedPlayer.id] ?? 100) : 100}
+            onChangePeerVolume={(v) => {
+              if (inspectedPlayer) voice.setPeerVolume(inspectedPlayer.id, v);
+            }}
+            onClose={() => setInspectedPlayerId(null)}
+            onResyncVoice={voice.reconnectVoice}
+            onUnlockAudio={voice.unlockAudioPlayback}
+            onOpenAudioKit={() => setAudioKitOpen(true)}
           />
 
           <ChatAndPollDrawer

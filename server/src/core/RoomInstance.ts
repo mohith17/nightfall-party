@@ -15,6 +15,7 @@ import {
   ServerToClientEvents,
   SoundCueId,
   ThemeId,
+  VoiceHealthStatus,
   VoicePermissions,
 } from '@nightfall/shared';
 import { AsyncRoomQueue } from './AsyncRoomQueue.js';
@@ -23,6 +24,7 @@ import { buildMatchRecapPayload } from './MatchRecapBuilder.js';
 export class RoomInstance {
   public readonly queue = new AsyncRoomQueue();
   public state: RoomState;
+  private engine: IGameEngine;
   private gameState: unknown = null;
   private phaseTimer: NodeJS.Timeout | null = null;
   private spotlightTimer: NodeJS.Timeout | null = null;
@@ -48,21 +50,23 @@ export class RoomInstance {
   constructor(
     code: string,
     host: Player,
-    private readonly engine: IGameEngine,
+    initialEngine: IGameEngine,
+    private readonly resolveEngine: (gameId: string) => IGameEngine,
     private readonly io: Server<ClientToServerEvents, ServerToClientEvents>,
     private readonly onVoiceMatrixChanged?: (
       roomCode: string,
       matrix: Record<string, VoicePermissions>
     ) => void
   ) {
+    this.engine = initialEngine;
     this.state = {
       code,
-      gameId: engine.gameId,
+      gameId: initialEngine.gameId,
       theme: 'pastel-cream',
       conductorMode: 'SYSTEM',
       status: 'LOBBY',
-      players: [host],
-      maxPlayers: engine.maxPlayers,
+      players: [{ ...host, inWaitingLounge: false, voiceHealth: 'CONNECTING' }],
+      maxPlayers: initialEngine.maxPlayers,
       mafiaSettings: {
         mafiaCount: 1,
         doctorCount: 1,
@@ -88,9 +92,12 @@ export class RoomInstance {
   }
 
   private getAlivePlayerIds(): string[] {
-    if (!this.gameState) return this.state.players.map((p) => p.id);
+    if (!this.gameState) {
+      return this.state.players.filter((p) => !p.inWaitingLounge).map((p) => p.id);
+    }
     return this.state.players
       .filter((p) => {
+        if (p.inWaitingLounge) return false;
         const view = this.engine.sanitizeForPlayer(this.gameState, p.id) as {
           isAlive?: boolean;
           myRole?: string;
@@ -155,6 +162,21 @@ export class RoomInstance {
         };
       }
 
+      // Waiting Lounge late-joiners are listen-only until the round ends
+      const activeIds = this.state.players
+        .filter((p) => !p.inWaitingLounge)
+        .map((p) => p.id);
+
+      for (const p of this.state.players) {
+        if (p.inWaitingLounge) {
+          matrix[p.id] = {
+            canSpeakTo: [],
+            canHearFrom: activeIds.filter((id) => id !== p.id),
+            isGhostChannel: false,
+          };
+        }
+      }
+
       // Pass the Mic Spotlight restriction during Day Debate
       const spotlightId = this.getCurrentSpotlightPlayerId();
       if (spotlightId) {
@@ -177,6 +199,7 @@ export class RoomInstance {
       if (activeRole) {
         const activeGroupIds: string[] = [];
         for (const p of this.state.players) {
+          if (p.inWaitingLounge) continue;
           const view = this.engine.sanitizeForPlayer(this.gameState, p.id) as {
             myRole?: string;
             isAlive?: boolean;
@@ -219,10 +242,6 @@ export class RoomInstance {
     return matrix;
   }
 
-  getAllowedSpeakersFor(playerId: string): string[] {
-    return this.getVoiceMatrix()[playerId]?.canHearFrom ?? [];
-  }
-
   private buildPartySnapshot(): PartyStateSnapshot {
     const susVotesObj: Record<string, string[]> = {};
     for (const [targetId, accusers] of this.susVotes.entries()) {
@@ -242,6 +261,40 @@ export class RoomInstance {
       spotlightEndsAt: this.spotlightEndsAt,
       anonWhisperUsedBy: Array.from(this.anonWhisperUsed),
     };
+  }
+
+  async switchGame(requesterId: string, nextGameId: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.state.status !== 'LOBBY') return;
+      if (!this.state.players.some((p) => p.id === requesterId && p.isHost)) return;
+      if (this.state.gameId === nextGameId) return;
+
+      const nextEngine = this.resolveEngine(nextGameId);
+      this.engine = nextEngine;
+      this.state.gameId = nextEngine.gameId;
+      this.state.maxPlayers = nextEngine.maxPlayers;
+      if (nextGameId !== 'mafia') {
+        this.chaosMutator = 'NONE';
+      }
+
+      const labels: Record<string, string> = {
+        mafia: 'Nightfall: Mafia',
+        undercover: 'Undercover: Word Bluff',
+        avalon: 'Secret Council',
+        wavelength: 'Vibe Dial',
+      };
+      this.chatLog.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        senderId: 'SYSTEM',
+        senderName: '🎮 Arena',
+        text: `Host switched the lobby game to ${labels[nextGameId] ?? nextGameId}.`,
+        channel: 'PUBLIC',
+        timestamp: Date.now(),
+      });
+      if (this.chatLog.length > 80) this.chatLog.shift();
+
+      this.broadcastSync(false);
+    });
   }
 
   async setChaosMutator(requesterId: string, mutator: ChaosMutatorId): Promise<void> {
@@ -265,6 +318,8 @@ export class RoomInstance {
     return this.queue.enqueue(async () => {
       if (this.chaosMutator !== 'ANONYMOUS_WHISPER' || this.state.status !== 'IN_GAME') return;
       if (this.anonWhisperUsed.has(playerId)) return;
+      const player = this.state.players.find((p) => p.id === playerId);
+      if (!player || player.inWaitingLounge) return;
 
       const view = this.gameState
         ? (this.engine.sanitizeForPlayer(this.gameState, playerId) as { isAlive?: boolean } | null)
@@ -310,9 +365,19 @@ export class RoomInstance {
         return;
       }
 
-      if (this.state.status !== 'LOBBY') throw new Error('Game already started');
-      if (this.state.players.length >= this.state.maxPlayers) throw new Error('Room is full');
-      this.state.players.push({ ...player, name: cleanName });
+      if (this.state.players.length >= 15) {
+        throw new Error('Room is full (15/15)');
+      }
+
+      // If a game is already in progress, admit them into the listen-only Waiting Lounge
+      const joinIntoWaitingLounge = this.state.status === 'IN_GAME';
+      this.state.players.push({
+        ...player,
+        name: cleanName,
+        inWaitingLounge: joinIntoWaitingLounge,
+        voiceHealth: 'CONNECTING',
+      });
+
       this.broadcastSync(true);
     });
   }
@@ -335,11 +400,12 @@ export class RoomInstance {
     this.broadcastSync(false);
 
     this.clearDisconnectTimer(playerId);
+    const graceMs = this.state.status === 'IN_GAME' ? 45_000 : 15_000;
     const timer = setTimeout(() => {
       void this.removePlayer(playerId).then((isEmpty) => {
         if (isEmpty) onEmptyRoom();
       });
-    }, 15_000);
+    }, graceMs);
     this.disconnectTimers.set(playerId, timer);
   }
 
@@ -410,7 +476,23 @@ export class RoomInstance {
     this.io.to(targetId).emit('room:kicked', reason);
   }
 
-  // --- Interactive Party Handlers ---
+  // --- Voice Health & Interactive Party Handlers ---
+
+  async reportVoiceHealth(playerId: string, status: VoiceHealthStatus): Promise<void> {
+    return this.queue.enqueue(async () => {
+      const player = this.state.players.find((p) => p.id === playerId);
+      if (!player || player.voiceHealth === status) return;
+      player.voiceHealth = status;
+      this.broadcastSync(false);
+    });
+  }
+
+  nudgePlayerVoice(requesterId: string, targetId: string): void {
+    const sender = this.state.players.find((p) => p.id === requesterId);
+    const target = this.state.players.find((p) => p.id === targetId);
+    if (!sender || !target || requesterId === targetId) return;
+    this.io.to(target.id).emit('voice:nudged', { fromName: sender.name });
+  }
 
   recordSpeaking(playerId: string, deltaMs: number): void {
     if (this.state.status !== 'IN_GAME') return;
@@ -434,7 +516,7 @@ export class RoomInstance {
 
   triggerSoundCue(playerId: string, cue: SoundCueId): void {
     const sender = this.state.players.find((p) => p.id === playerId);
-    if (!sender) return;
+    if (!sender || sender.inWaitingLounge) return;
     const now = Date.now();
     const lastUsed = this.soundCooldowns.get(playerId) ?? 0;
     if (now - lastUsed < 2500) return;
@@ -451,8 +533,9 @@ export class RoomInstance {
   async toggleSus(requesterId: string, targetId: string): Promise<void> {
     return this.queue.enqueue(async () => {
       if (this.state.status !== 'IN_GAME' || requesterId === targetId) return;
-      if (!this.state.players.some((p) => p.id === requesterId)) return;
-      if (!this.state.players.some((p) => p.id === targetId)) return;
+      const sender = this.state.players.find((p) => p.id === requesterId);
+      if (!sender || sender.inWaitingLounge) return;
+      if (!this.state.players.some((p) => p.id === targetId && !p.inWaitingLounge)) return;
 
       const set = this.susVotes.get(targetId) ?? new Set<string>();
       if (set.has(requesterId)) {
@@ -469,6 +552,9 @@ export class RoomInstance {
   async voteGhostOmen(ghostId: string, omen: string): Promise<void> {
     return this.queue.enqueue(async () => {
       if (this.state.status !== 'IN_GAME' || !this.gameState || this.ghostHauntUsedThisPhase) return;
+      const player = this.state.players.find((p) => p.id === ghostId);
+      if (!player || player.inWaitingLounge) return;
+
       const snap = this.engine.getPhaseSnapshot(this.gameState);
       if (!snap.voiceMatrix[ghostId]?.isGhostChannel) return;
 
@@ -506,9 +592,10 @@ export class RoomInstance {
     if (this.recapSentForCurrentGame || !this.gameState) return;
     this.recapSentForCurrentGame = true;
 
+    const activePlayers = this.state.players.filter((p) => !p.inWaitingLounge);
     const payload = buildMatchRecapPayload(
       this.state.gameId,
-      this.state.players,
+      activePlayers,
       this.engine,
       this.gameState,
       this.totalSusReceived,
@@ -525,6 +612,11 @@ export class RoomInstance {
       const text = rawText.trim().slice(0, 280);
       const sender = this.state.players.find((p) => p.id === playerId);
       if (!text || !sender) return;
+
+      // Prevent Waiting Lounge late-joiners from posting into active match chat
+      if (this.state.status === 'IN_GAME' && sender.inWaitingLounge) {
+        return;
+      }
 
       let channel: ChatChannel = 'PUBLIC';
       if (this.state.status === 'IN_GAME' && this.gameState) {
@@ -646,6 +738,9 @@ export class RoomInstance {
       this.emitMatchRecap();
       this.gameState = null;
       this.state.status = 'LOBBY';
+      this.state.players.forEach((p) => {
+        p.inWaitingLounge = false;
+      });
       this.susVotes.clear();
       this.ghostOmenVotes.clear();
       this.ghostHauntUsedThisPhase = false;
@@ -706,10 +801,19 @@ export class RoomInstance {
       if (this.state.conductorMode === 'HUMAN' && !conductor) {
         throw new Error('Someone must claim the Conductor crown first');
       }
+
+      // Admit everyone into the new match and clear any Waiting Lounge flags
+      this.state.players.forEach((p) => {
+        p.inWaitingLounge = false;
+      });
+
       const conductorId = this.state.conductorMode === 'HUMAN' ? (conductor?.id ?? null) : null;
       const activeIds = this.state.players.filter((p) => p.id !== conductorId).map((p) => p.id);
       if (activeIds.length < this.engine.minPlayers) {
         throw new Error(`Need at least ${this.engine.minPlayers} active players`);
+      }
+      if (activeIds.length > this.engine.maxPlayers) {
+        throw new Error(`${this.engine.gameId.toUpperCase()} supports up to ${this.engine.maxPlayers} players`);
       }
 
       this.recapSentForCurrentGame = false;
@@ -739,6 +843,8 @@ export class RoomInstance {
   async handleGameAction(playerId: string, action: unknown): Promise<void> {
     return this.queue.enqueue(async () => {
       if (this.state.status !== 'IN_GAME') return;
+      const player = this.state.players.find((p) => p.id === playerId);
+      if (!player || player.inWaitingLounge) return;
       this.gameState = await this.engine.handleAction(this.gameState, playerId, action);
       this.schedulePhaseTimer();
       this.broadcastSync(true);
@@ -802,16 +908,17 @@ export class RoomInstance {
     const chaosSnapshot = this.buildChaosSnapshot();
 
     for (const player of this.state.players) {
-      const view = this.gameState
-        ? (this.engine.sanitizeForPlayer(this.gameState, player.id) as {
-            myRole?: string;
-            isAlive?: boolean;
-          })
-        : null;
+      const view =
+        this.gameState && !player.inWaitingLounge
+          ? (this.engine.sanitizeForPlayer(this.gameState, player.id) as {
+              myRole?: string;
+              isAlive?: boolean;
+            })
+          : null;
 
       const visibleChat = this.chatLog.filter((m) => {
         if (m.channel === 'PUBLIC') return true;
-        if (this.state.status !== 'IN_GAME' || !view) return true;
+        if (this.state.status !== 'IN_GAME' || !view || player.inWaitingLounge) return false;
         if (m.channel === 'MAFIA') return view.myRole === 'MAFIA' || view.myRole === 'CONDUCTOR';
         if (m.channel === 'GHOST') return !view.isAlive || view.myRole === 'CONDUCTOR';
         return false;
