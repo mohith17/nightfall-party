@@ -56,11 +56,15 @@ export function App() {
 
   const inRoom = Boolean(activePayload?.room);
   const me = activePayload?.room.players.find((p) => p.id === myId);
+  const phaseName = activePayload?.phase?.phaseName ?? 'LOBBY';
   const isInWaitingLounge = Boolean(activePayload?.room.status === 'IN_GAME' && me?.inWaitingLounge);
+
   const showLobbyView = Boolean(
     activePayload &&
       (activePayload.room.status === 'LOBBY' ||
-        (activePayload.room.status === 'IN_GAME' && me?.readyInLobby === true))
+        (activePayload.room.status === 'IN_GAME' &&
+          phaseName === 'GAME_OVER' &&
+          me?.readyInLobby === true))
   );
 
   const chatCount = activePayload?.chat.length ?? 0;
@@ -69,7 +73,6 @@ export function App() {
   }, [chatOpen, chatCount]);
 
   const unreadChatCount = chatOpen ? 0 : Math.max(0, chatCount - lastSeenChatCount);
-  const phaseName = activePayload?.phase?.phaseName ?? 'LOBBY';
   const isNightPhase = Boolean(!showLobbyView && phaseName.startsWith('NIGHT_'));
 
   const myPermissions = activePayload?.phase?.voiceMatrix[myId];

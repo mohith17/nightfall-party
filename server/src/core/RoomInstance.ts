@@ -220,6 +220,7 @@ export class RoomInstance {
         (this.engine as { onPlayerLeave?: (s: unknown, id: string) => void })
           .onPlayerLeave?.(this.gameState, playerId);
         if (this.engine.getPhaseSnapshot(this.gameState).phaseName === 'GAME_OVER' && this.phaseTimer) {
+          this.finalizeLobbyReturnIfAllReady();
           clearTimeout(this.phaseTimer);
         }
       }
@@ -538,7 +539,7 @@ export class RoomInstance {
       this.party.onPhaseTransition(currentPhaseName, () => {
         void this.queue.enqueue(async () => this.broadcastSync(true));
       });
-      if (currentPhaseName === 'GAME_OVER') {
+      if (currentPhaseName === 'GAME_OVER' && this.state.gameId === 'mafia') {
         this.state.players.forEach((p) => {
           if (!p.inWaitingLounge) p.readyInLobby = false;
         });
