@@ -5,6 +5,8 @@ import { env } from './config/env.js';
 import { GameRegistry } from './games/GameRegistry.js';
 import { MafiaEngine } from './games/mafia/MafiaEngine.js';
 import { UndercoverEngine } from './games/undercover/UndercoverEngine.js';
+import { AvalonEngine } from './games/avalon/AvalonEngine.js';
+import { WavelengthEngine } from './games/wavelength/WavelengthEngine.js';
 import { RoomRegistry } from './core/RoomRegistry.js';
 import { LiveKitVoiceManager } from './voice/LiveKitVoiceManager.js';
 
@@ -20,6 +22,8 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(fastify.server
 const gameRegistry = new GameRegistry();
 gameRegistry.register(new MafiaEngine());
 gameRegistry.register(new UndercoverEngine());
+gameRegistry.register(new AvalonEngine());
+gameRegistry.register(new WavelengthEngine());
 
 const livekit = new LiveKitVoiceManager();
 const roomRegistry = new RoomRegistry(gameRegistry, io, (roomCode, matrix) => {

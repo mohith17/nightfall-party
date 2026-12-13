@@ -8,10 +8,8 @@ import {
   ConductorMode,
   IGameEngine,
   MafiaSettings,
-  MatchRecapPayload,
   PartyStateSnapshot,
   Player,
-  RecapPlayerAward,
   RoomPoll,
   RoomState,
   ServerToClientEvents,
@@ -20,6 +18,7 @@ import {
   VoicePermissions,
 } from '@nightfall/shared';
 import { AsyncRoomQueue } from './AsyncRoomQueue.js';
+import { buildMatchRecapPayload } from './MatchRecapBuilder.js';
 
 export class RoomInstance {
   public readonly queue = new AsyncRoomQueue();
@@ -96,7 +95,7 @@ export class RoomInstance {
           isAlive?: boolean;
           myRole?: string;
         } | null;
-        return Boolean(view?.isAlive && view?.myRole !== 'CONDUCTOR');
+        return Boolean((view?.isAlive ?? true) && view?.myRole !== 'CONDUCTOR');
       })
       .map((p) => p.id);
   }
@@ -212,7 +211,7 @@ export class RoomInstance {
     for (const id of allIds) {
       const others = allIds.filter((other) => other !== id);
       matrix[id] = {
-        canSpeakTo: others,
+        canSpeakTo: allIds,
         canHearFrom: others,
         isGhostChannel: false,
       };
@@ -507,87 +506,14 @@ export class RoomInstance {
     if (this.recapSentForCurrentGame || !this.gameState) return;
     this.recapSentForCurrentGame = true;
 
-    const rawPlayers = this.state.players.map((p) => {
-      const view = this.engine.sanitizeForPlayer(this.gameState, p.id) as {
-        myRole?: string;
-        isAlive?: boolean;
-        winner?: string | null;
-      } | null;
-      return {
-        playerId: p.id,
-        playerName: p.name,
-        role: view?.myRole ?? 'VILLAGER',
-        isAlive: view?.isAlive ?? true,
-        winner: view?.winner ?? null,
-        susCount: this.totalSusReceived.get(p.id) ?? 0,
-        speakingSeconds: Math.round((this.speakingMs.get(p.id) ?? 0) / 1000),
-      };
-    });
-
-    const topYapper = [...rawPlayers].sort((a, b) => b.speakingSeconds - a.speakingSeconds)[0];
-    const topSus = [...rawPlayers].sort((a, b) => b.susCount - a.susCount)[0];
-    const jesterWon = rawPlayers.some((p) => p.winner === 'JESTER');
-
-    const awards: RecapPlayerAward[] = rawPlayers.map((rp) => {
-      let awardTitle = 'Town Citizen';
-      let awardBadge = '🏘️';
-
-      if (rp.role === 'CONDUCTOR') {
-        awardTitle = 'Game Master';
-        awardBadge = '👑';
-      } else if (rp.role === 'JESTER' && jesterWon) {
-        awardTitle = 'Chaos Clown';
-        awardBadge = '🃏';
-      } else if (rp.role === 'JESTER') {
-        awardTitle = 'Failed Trickster';
-        awardBadge = '🎪';
-      } else if (rp.role === 'MAFIA' && rp.isAlive) {
-        awardTitle = 'Master Gaslighter';
-        awardBadge = '🎭';
-      } else if (rp.role === 'MAFIA' && !rp.isAlive) {
-        awardTitle = 'Exposed Syndicate';
-        awardBadge = '🕵️';
-      } else if (topYapper && topYapper.playerId === rp.playerId && rp.speakingSeconds >= 5) {
-        awardTitle = 'Certified Yapper';
-        awardBadge = '🎙️';
-      } else if (topSus && topSus.playerId === rp.playerId && rp.susCount >= 2) {
-        awardTitle = 'Public Enemy #1';
-        awardBadge = '👀';
-      } else if (rp.role === 'DOCTOR' && rp.isAlive) {
-        awardTitle = 'Guardian Angel';
-        awardBadge = '🩺';
-      } else if (rp.role === 'DETECTIVE') {
-        awardTitle = 'Sherlock Vibes';
-        awardBadge = '🔍';
-      } else if (!rp.isAlive) {
-        awardTitle = 'Fallen Hero';
-        awardBadge = '💀';
-      } else {
-        awardTitle = 'Clutch Survivor';
-        awardBadge = '🛡️';
-      }
-
-      return {
-        playerId: rp.playerId,
-        playerName: rp.playerName,
-        role: rp.role,
-        isAlive: rp.isAlive,
-        awardTitle,
-        awardBadge,
-        susCount: rp.susCount,
-        speakingSeconds: rp.speakingSeconds,
-      };
-    });
-
-    const mafiaAlive = rawPlayers.some((p) => p.role === 'MAFIA' && p.isAlive);
-    const payload: MatchRecapPayload = {
-      headline: jesterWon
-        ? '🃏 The Jester Tricked Everyone!'
-        : mafiaAlive
-          ? 'Mafia Controlled the Night!'
-          : 'Town Unmasked the Syndicate!',
-      players: awards,
-    };
+    const payload = buildMatchRecapPayload(
+      this.state.gameId,
+      this.state.players,
+      this.engine,
+      this.gameState,
+      this.totalSusReceived,
+      this.speakingMs
+    );
 
     for (const p of this.state.players) {
       this.io.to(p.id).emit('party:recap', payload);

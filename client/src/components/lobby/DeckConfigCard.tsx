@@ -27,6 +27,36 @@ export function DeckConfigCard({ room, amIHost }: DeckConfigCardProps) {
     );
   }
 
+  if (room.gameId === 'avalon') {
+    return (
+      <GlassCard style={{ padding: '14px 18px', display: 'grid', gap: 6 }}>
+        <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--accent)' }}>
+          🛡️ SECRET COUNCIL AUTO-ROLES ({room.players.length}/10 PLAYERS)
+        </div>
+        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+          • <strong>1 Oracle</strong> sees the Saboteurs · <strong>1 Assassin</strong> hunts the Oracle at 3–0
+          <br />
+          • First faction to win <strong>3 of 5 missions</strong> claims the Council!
+        </div>
+      </GlassCard>
+    );
+  }
+
+  if (room.gameId === 'wavelength') {
+    return (
+      <GlassCard style={{ padding: '14px 18px', display: 'grid', gap: 6 }}>
+        <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--accent)' }}>
+          📻 VIBE DIAL TEAM SPLIT ({room.players.length} PLAYERS)
+        </div>
+        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+          • Auto-splits into <strong>🔴 Team Crimson</strong> vs <strong>🔵 Team Indigo</strong>
+          <br />
+          • Rotating Psychics give 1 clue · First team to <strong>10 points</strong> wins!
+        </div>
+      </GlassCard>
+    );
+  }
+
   const updateMafiaCount = (
     key: 'mafiaCount' | 'doctorCount' | 'detectiveCount',
     delta: number

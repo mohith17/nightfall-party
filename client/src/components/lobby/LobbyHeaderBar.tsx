@@ -16,7 +16,15 @@ interface LobbyHeaderBarProps {
 
 export function LobbyHeaderBar({ room, amIHost, myName, onExitRoom }: LobbyHeaderBarProps) {
   const [copiedCode, setCopiedCode] = useState(false);
-  const isUndercover = room.gameId === 'undercover';
+
+  const lobbyTitle =
+    room.gameId === 'undercover'
+      ? 'UNDERCOVER · WORD BLUFF LOBBY'
+      : room.gameId === 'avalon'
+        ? 'SECRET COUNCIL · MISSION LOBBY'
+        : room.gameId === 'wavelength'
+          ? 'VIBE DIAL · SPECTRUM LOBBY'
+          : 'NIGHTFALL · MAFIA LOBBY';
 
   const copyInvite = async () => {
     const shareUrl = `${window.location.origin}/?room=${room.code}`;
@@ -38,8 +46,7 @@ export function LobbyHeaderBar({ room, amIHost, myName, onExitRoom }: LobbyHeade
     >
       <div>
         <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', letterSpacing: 0.6 }}>
-          {isUndercover ? 'UNDERCOVER · WORD BLUFF LOBBY' : 'NIGHTFALL · MAFIA LOBBY'} (
-          {room.players.length}/{room.maxPlayers})
+          {lobbyTitle} ({room.players.length}/{room.maxPlayers})
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
           <span style={{ fontSize: '1.65rem', fontWeight: 900, letterSpacing: 2 }}>

@@ -7,6 +7,8 @@ import { HomePage } from './pages/HomePage';
 import { LobbyView } from './components/lobby/LobbyView';
 import { MafiaBoard } from './components/games/mafia/MafiaBoard';
 import { UndercoverBoard } from './components/games/undercover/UndercoverBoard';
+import { AvalonBoard } from './components/games/avalon/AvalonBoard';
+import { VibeDialBoard } from './components/games/wavelength/VibeDialBoard';
 import { VoiceDock } from './components/voice/VoiceDock';
 import { FaceOffCamStrip } from './components/voice/FaceOffCamStrip';
 import { ChatAndPollDrawer } from './components/chat/ChatAndPollDrawer';
@@ -131,6 +133,20 @@ export function App() {
           {activePayload.room.status === 'IN_GAME' && activePayload.phase ? (
             activePayload.room.gameId === 'undercover' ? (
               <UndercoverBoard
+                room={activePayload.room}
+                phase={activePayload.phase}
+                gameView={activePayload.gameView}
+                myId={myId}
+              />
+            ) : activePayload.room.gameId === 'avalon' ? (
+              <AvalonBoard
+                room={activePayload.room}
+                phase={activePayload.phase}
+                gameView={activePayload.gameView}
+                myId={myId}
+              />
+            ) : activePayload.room.gameId === 'wavelength' ? (
+              <VibeDialBoard
                 room={activePayload.room}
                 phase={activePayload.phase}
                 gameView={activePayload.gameView}

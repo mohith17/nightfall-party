@@ -28,16 +28,16 @@ export const GAME_MODES: GameModeMeta[] = [
   {
     id: 'avalon',
     title: 'Secret Council',
-    tag: 'COMING SOON',
+    tag: 'PLAYABLE NOW',
     desc: 'Assemble mission teams and uncover hidden saboteurs.',
-    available: false,
+    available: true,
   },
   {
     id: 'wavelength',
     title: 'Vibe Dial',
-    tag: 'COMING SOON',
+    tag: 'PLAYABLE NOW',
     desc: 'Argue where a clue sits on a dramatic spectrum.',
-    available: false,
+    available: true,
   },
 ];
 

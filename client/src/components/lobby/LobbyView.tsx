@@ -34,7 +34,16 @@ export function LobbyView({
 }: LobbyViewProps) {
   const me = room.players.find((p) => p.id === myId);
   const amIHost = Boolean(me?.isHost);
-  const isUndercover = room.gameId === 'undercover';
+  const isMafia = room.gameId === 'mafia';
+
+  const startLabel =
+    room.gameId === 'undercover'
+      ? 'Start Undercover'
+      : room.gameId === 'avalon'
+        ? 'Start Council'
+        : room.gameId === 'wavelength'
+          ? 'Start Vibe Dial'
+          : 'Start Nightfall';
 
   return (
     <div style={{ maxWidth: 680, margin: '0 auto', padding: '16px 14px', display: 'grid', gap: 12 }}>
@@ -91,7 +100,7 @@ export function LobbyView({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto', flexWrap: 'wrap' }}>
-          {!isUndercover && (
+          {isMafia && (
             <PillButton
               active={activeMutator !== 'NONE'}
               onClick={onOpenChaosModal}
@@ -111,7 +120,7 @@ export function LobbyView({
               onClick={() => socket.emit('game:start')}
               style={{ padding: '8px 16px', fontSize: '0.82rem' }}
             >
-              <Play size={14} /> {isUndercover ? 'Start Undercover' : 'Start Nightfall'}
+              <Play size={14} /> {startLabel}
             </PillButton>
           ) : (
             <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)' }}>

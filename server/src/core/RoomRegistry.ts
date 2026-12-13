@@ -42,6 +42,8 @@ export class RoomRegistry {
     const byGame: Record<string, { rooms: number; players: number }> = {
       mafia: { rooms: 0, players: 0 },
       undercover: { rooms: 0, players: 0 },
+      avalon: { rooms: 0, players: 0 },
+      wavelength: { rooms: 0, players: 0 },
     };
 
     for (const room of this.rooms.values()) {
