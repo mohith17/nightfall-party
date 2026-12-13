@@ -12,6 +12,13 @@ interface ServerStatsModalProps {
   onClose: () => void;
 }
 
+const MODE_ROWS = [
+  { id: 'mafia', label: '🌙 Nightfall: Mafia' },
+  { id: 'undercover', label: '🕵️ Undercover: Word Bluff' },
+  { id: 'avalon', label: '🛡️ Secret Council' },
+  { id: 'wavelength', label: '📻 Vibe Dial' },
+];
+
 export function ServerStatsModal({
   open,
   connected,
@@ -105,38 +112,28 @@ export function ServerStatsModal({
             <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)' }}>
               LIVE BREAKDOWN BY MODE
             </div>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                padding: '8px 12px',
-                borderRadius: 12,
-                background: 'var(--bg-pill)',
-                fontSize: '0.8rem',
-                fontWeight: 700,
-              }}
-            >
-              <span>🌙 Nightfall: Mafia</span>
-              <span>
-                {stats?.byGame.mafia?.rooms ?? 0} rooms · {stats?.byGame.mafia?.players ?? 0} players
-              </span>
-            </div>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                padding: '8px 12px',
-                borderRadius: 12,
-                background: 'var(--bg-pill)',
-                fontSize: '0.8rem',
-                fontWeight: 700,
-              }}
-            >
-              <span>🕵️ Undercover: Word Bluff</span>
-              <span>
-                {stats?.byGame.undercover?.rooms ?? 0} rooms · {stats?.byGame.undercover?.players ?? 0} players
-              </span>
-            </div>
+            {MODE_ROWS.map((row) => {
+              const entry = stats?.byGame[row.id];
+              return (
+                <div
+                  key={row.id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    padding: '8px 12px',
+                    borderRadius: 12,
+                    background: 'var(--bg-pill)',
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  <span>{row.label}</span>
+                  <span>
+                    {entry?.rooms ?? 0} rooms · {entry?.players ?? 0} players
+                  </span>
+                </div>
+              );
+            })}
           </div>
 
           <div

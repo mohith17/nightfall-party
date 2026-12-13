@@ -1,10 +1,19 @@
-import { useState } from 'react';
-import { Check, Copy, LogOut } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  EyeOff,
+  LogOut,
+  Moon,
+  Palette,
+  Radio,
+  ShieldCheck,
+} from 'lucide-react';
 import { RoomState } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
 import { saveActiveRoom } from '../../socket/playerSession';
 import { THEME_LIST } from '../../ui/theme/themeRegistry';
-import { GlassCard } from '../../ui/primitives/GlassCard';
 import { PillButton } from '../../ui/primitives/PillButton';
 
 interface LobbyHeaderBarProps {
@@ -14,17 +23,31 @@ interface LobbyHeaderBarProps {
   onExitRoom: () => void;
 }
 
+const GAME_OPTIONS = [
+  { id: 'mafia', label: 'Nightfall: Mafia', short: 'Mafia', icon: <Moon size={13} /> },
+  { id: 'undercover', label: 'Undercover: Word Bluff', short: 'Undercover', icon: <EyeOff size={13} /> },
+  { id: 'avalon', label: 'Secret Council', short: 'Secret Council', icon: <ShieldCheck size={13} /> },
+  { id: 'wavelength', label: 'Vibe Dial', short: 'Vibe Dial', icon: <Radio size={13} /> },
+];
+
 export function LobbyHeaderBar({ room, amIHost, myName, onExitRoom }: LobbyHeaderBarProps) {
   const [copiedCode, setCopiedCode] = useState(false);
+  const [openMenu, setOpenMenu] = useState<'THEME' | 'GAME' | null>(null);
+  const controlsRef = useRef<HTMLDivElement | null>(null);
 
-  const lobbyTitle =
-    room.gameId === 'undercover'
-      ? 'UNDERCOVER · WORD BLUFF LOBBY'
-      : room.gameId === 'avalon'
-        ? 'SECRET COUNCIL · MISSION LOBBY'
-        : room.gameId === 'wavelength'
-          ? 'VIBE DIAL · SPECTRUM LOBBY'
-          : 'NIGHTFALL · MAFIA LOBBY';
+  useEffect(() => {
+    if (!openMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (controlsRef.current && !controlsRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [openMenu]);
+
+  const activeTheme = THEME_LIST.find((t) => t.id === room.theme) ?? THEME_LIST[0];
+  const activeGame = GAME_OPTIONS.find((g) => g.id === room.gameId) ?? GAME_OPTIONS[0];
 
   const copyInvite = async () => {
     const shareUrl = `${window.location.origin}/?room=${room.code}`;
@@ -34,7 +57,8 @@ export function LobbyHeaderBar({ room, amIHost, myName, onExitRoom }: LobbyHeade
   };
 
   return (
-    <GlassCard
+    <div
+      className="bloomm-card"
       style={{
         padding: '16px 18px',
         display: 'flex',
@@ -42,11 +66,13 @@ export function LobbyHeaderBar({ room, amIHost, myName, onExitRoom }: LobbyHeade
         alignItems: 'center',
         flexWrap: 'wrap',
         gap: 12,
+        position: 'relative',
+        zIndex: 25,
       }}
     >
       <div>
         <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', letterSpacing: 0.6 }}>
-          {lobbyTitle} ({room.players.length}/{room.maxPlayers})
+          {activeGame.label.toUpperCase()} LOBBY ({room.players.length}/{room.maxPlayers})
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
           <span style={{ fontSize: '1.65rem', fontWeight: 900, letterSpacing: 2 }}>
@@ -62,27 +88,165 @@ export function LobbyHeaderBar({ room, amIHost, myName, onExitRoom }: LobbyHeade
         </div>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-        {THEME_LIST.map((t) => {
-          const active = room.theme === t.id;
-          return (
-            <PillButton
-              key={t.id}
-              active={active}
-              disabled={!amIHost}
-              onClick={() => socket.emit('room:updateSettings', { theme: t.id })}
+      {/* Right Controls: Theme Dropdown + Switch Game Dropdown + Exit */}
+      <div
+        ref={controlsRef}
+        style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
+      >
+        {/* Theme Dropdown */}
+        <div style={{ position: 'relative' }}>
+          <PillButton
+            onClick={() => setOpenMenu((m) => (m === 'THEME' ? null : 'THEME'))}
+            title={amIHost ? 'Change room theme' : 'Current room theme (Host controls)'}
+            style={{ padding: '6px 11px', fontSize: '0.75rem', fontWeight: 700 }}
+          >
+            <span
               style={{
-                padding: '6px 11px',
-                fontSize: '0.75rem',
-                opacity: amIHost || active ? 1 : 0.7,
+                width: 8,
+                height: 8,
+                borderRadius: '50%',
+                background: activeTheme.dot,
+              }}
+            />
+            <span>{activeTheme.label}</span>
+            <ChevronDown size={13} />
+          </PillButton>
+
+          {openMenu === 'THEME' && (
+            <div
+              className="bloomm-card"
+              style={{
+                position: 'absolute',
+                top: 'calc(100% + 6px)',
+                right: 0,
+                minWidth: 162,
+                padding: 6,
+                borderRadius: 16,
+                display: 'grid',
+                gap: 4,
+                zIndex: 40,
+                boxShadow: '0 14px 30px rgba(0,0,0,0.2)',
               }}
             >
-              <span style={{ width: 8, height: 8, borderRadius: '50%', background: t.dot }} />
-              {t.label}
-            </PillButton>
-          );
-        })}
+              <div style={{ fontSize: '0.66rem', fontWeight: 800, color: 'var(--text-muted)', padding: '3px 8px', display: 'flex', alignItems: 'center', gap: 4 }}>
+                <Palette size={11} /> {amIHost ? 'ROOM THEME' : 'HOST THEME'}
+              </div>
+              {THEME_LIST.map((t) => {
+                const selected = room.theme === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    disabled={!amIHost}
+                    onClick={() => {
+                      socket.emit('room:updateSettings', { theme: t.id });
+                      setOpenMenu(null);
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '7px 10px',
+                      borderRadius: 11,
+                      border: 'none',
+                      fontFamily: 'inherit',
+                      fontSize: '0.78rem',
+                      fontWeight: selected ? 800 : 600,
+                      cursor: amIHost ? 'pointer' : 'default',
+                      background: selected ? 'var(--accent-soft)' : 'transparent',
+                      color: selected ? 'var(--accent)' : 'var(--text-primary)',
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                      <span style={{ width: 9, height: 9, borderRadius: '50%', background: t.dot }} />
+                      {t.label}
+                    </span>
+                    {selected && <Check size={13} />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
 
+        {/* Switch Game Dropdown */}
+        <div style={{ position: 'relative' }}>
+          <PillButton
+            onClick={() => setOpenMenu((m) => (m === 'GAME' ? null : 'GAME'))}
+            title={amIHost ? 'Switch game mode in this room' : 'Active game mode (Host controls)'}
+            style={{
+              padding: '6px 11px',
+              fontSize: '0.75rem',
+              fontWeight: 800,
+              borderColor: 'var(--accent)',
+              color: 'var(--accent)',
+            }}
+          >
+            {activeGame.icon}
+            <span>{activeGame.short}</span>
+            <ChevronDown size={13} />
+          </PillButton>
+
+          {openMenu === 'GAME' && (
+            <div
+              className="bloomm-card"
+              style={{
+                position: 'absolute',
+                top: 'calc(100% + 6px)',
+                right: 0,
+                minWidth: 205,
+                padding: 6,
+                borderRadius: 16,
+                display: 'grid',
+                gap: 4,
+                zIndex: 40,
+                boxShadow: '0 14px 30px rgba(0,0,0,0.2)',
+              }}
+            >
+              <div style={{ fontSize: '0.66rem', fontWeight: 800, color: 'var(--text-muted)', padding: '3px 8px' }}>
+                {amIHost ? 'SWITCH GAME MODE' : 'SELECTED GAME'}
+              </div>
+              {GAME_OPTIONS.map((g) => {
+                const selected = room.gameId === g.id;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    disabled={!amIHost}
+                    onClick={() => {
+                      socket.emit('room:switchGame', g.id);
+                      setOpenMenu(null);
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '7px 10px',
+                      borderRadius: 11,
+                      border: 'none',
+                      fontFamily: 'inherit',
+                      fontSize: '0.78rem',
+                      fontWeight: selected ? 800 : 600,
+                      cursor: amIHost ? 'pointer' : 'default',
+                      background: selected ? 'var(--accent-soft)' : 'transparent',
+                      color: selected ? 'var(--accent)' : 'var(--text-primary)',
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                      {g.icon}
+                      {g.label}
+                    </span>
+                    {selected && <Check size={13} />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Exit Room */}
         <PillButton
           onClick={() => {
             saveActiveRoom('', myName);
@@ -94,6 +258,6 @@ export function LobbyHeaderBar({ room, amIHost, myName, onExitRoom }: LobbyHeade
           <LogOut size={14} /> Exit
         </PillButton>
       </div>
-    </GlassCard>
+    </div>
   );
 }
