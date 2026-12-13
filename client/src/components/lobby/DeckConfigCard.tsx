@@ -1,4 +1,4 @@
-import { Clock, SlidersHorizontal } from 'lucide-react';
+import { Clock, Moon, SlidersHorizontal } from 'lucide-react';
 import { RoomState } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
 import { GlassCard } from '../../ui/primitives/GlassCard';
@@ -67,114 +67,103 @@ export function DeckConfigCard({ room, amIHost }: DeckConfigCardProps) {
     socket.emit('room:updateSettings', { mafiaSettings: { [key]: nextVal } });
   };
 
-  return (
-    <GlassCard
-      style={{
-        padding: '14px 18px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: 10,
-      }}
-    >
-      <span
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 6,
-          fontSize: '0.75rem',
-          fontWeight: 800,
-          color: 'var(--accent)',
-        }}
-      >
-        <SlidersHorizontal size={14} /> DECK SETUP
-      </span>
+  const activeNightSec = room.mafiaSettings.nightSeconds ?? 25;
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        {(
-          [
-            { key: 'mafiaCount', label: 'Mafia' },
-            { key: 'doctorCount', label: 'Doctor' },
-            { key: 'detectiveCount', label: 'Detective' },
-          ] as const
-        ).map((item) => (
-          <div
-            key={item.key}
-            className="bloomm-pill"
-            style={{ padding: '5px 11px', fontSize: '0.78rem', fontWeight: 700, gap: 8 }}
-          >
-            <span>{item.label}:</span>
-            <button
-              type="button"
-              disabled={!amIHost}
-              onClick={() => updateMafiaCount(item.key, -1)}
-              style={{
-                background: 'none',
-                border: 'none',
-                cursor: amIHost ? 'pointer' : 'default',
-                fontWeight: 900,
-                color: 'inherit',
-                padding: '0 3px',
-              }}
+  return (
+    <GlassCard style={{ padding: '14px 18px', display: 'grid', gap: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.75rem', fontWeight: 800, color: 'var(--accent)' }}>
+          <SlidersHorizontal size={14} /> DECK SETUP
+        </span>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {(
+            [
+              { key: 'mafiaCount', label: 'Mafia' },
+              { key: 'doctorCount', label: 'Doctor' },
+              { key: 'detectiveCount', label: 'Detective' },
+            ] as const
+          ).map((item) => (
+            <div
+              key={item.key}
+              className="bloomm-pill"
+              style={{ padding: '5px 11px', fontSize: '0.78rem', fontWeight: 700, gap: 8 }}
             >
-              −
-            </button>
-            <span>{room.mafiaSettings[item.key]}</span>
-            <button
-              type="button"
-              disabled={!amIHost}
-              onClick={() => updateMafiaCount(item.key, 1)}
-              style={{
-                background: 'none',
-                border: 'none',
-                cursor: amIHost ? 'pointer' : 'default',
-                fontWeight: 900,
-                color: 'inherit',
-                padding: '0 3px',
-              }}
-            >
-              +
-            </button>
-          </div>
-        ))}
+              <span>{item.label}:</span>
+              <button
+                type="button"
+                disabled={!amIHost}
+                onClick={() => updateMafiaCount(item.key, -1)}
+                style={{ background: 'none', border: 'none', cursor: amIHost ? 'pointer' : 'default', fontWeight: 900, color: 'inherit', padding: '0 3px' }}
+              >
+                −
+              </button>
+              <span>{room.mafiaSettings[item.key]}</span>
+              <button
+                type="button"
+                disabled={!amIHost}
+                onClick={() => updateMafiaCount(item.key, 1)}
+                style={{ background: 'none', border: 'none', cursor: amIHost ? 'pointer' : 'default', fontWeight: 900, color: 'inherit', padding: '0 3px' }}
+              >
+                +
+              </button>
+            </div>
+          ))}
+        </div>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-        <span
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            fontSize: '0.76rem',
-            color: 'var(--text-muted)',
-            fontWeight: 700,
-          }}
-        >
-          <Clock size={13} /> Debate:
-        </span>
-        {([60, 90, 120] as const).map((sec) => {
-          const active = room.mafiaSettings.debateSeconds === sec;
-          return (
-            <PillButton
-              key={sec}
-              disabled={!amIHost}
-              onClick={() =>
-                socket.emit('room:updateSettings', { mafiaSettings: { debateSeconds: sec } })
-              }
-              style={{
-                padding: '4px 10px',
-                fontSize: '0.74rem',
-                fontWeight: 800,
-                background: active ? 'var(--accent)' : 'var(--bg-pill)',
-                color: active ? '#ffffff' : 'var(--text-primary)',
-                borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
-              }}
-            >
-              {sec}s
-            </PillButton>
-          );
-        })}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 700 }}>
+            <Clock size={13} /> Debate:
+          </span>
+          {([60, 90, 120] as const).map((sec) => {
+            const active = room.mafiaSettings.debateSeconds === sec;
+            return (
+              <PillButton
+                key={sec}
+                disabled={!amIHost}
+                onClick={() => socket.emit('room:updateSettings', { mafiaSettings: { debateSeconds: sec } })}
+                style={{
+                  padding: '4px 10px',
+                  fontSize: '0.74rem',
+                  fontWeight: 800,
+                  background: active ? 'var(--accent)' : 'var(--bg-pill)',
+                  color: active ? '#ffffff' : 'var(--text-primary)',
+                  borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
+                }}
+              >
+                {sec}s
+              </PillButton>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 700 }}>
+            <Moon size={13} /> Night Turn:
+          </span>
+          {([15, 25, 35] as const).map((sec) => {
+            const active = activeNightSec === sec;
+            return (
+              <PillButton
+                key={sec}
+                disabled={!amIHost}
+                onClick={() => socket.emit('room:updateSettings', { mafiaSettings: { nightSeconds: sec } })}
+                style={{
+                  padding: '4px 10px',
+                  fontSize: '0.74rem',
+                  fontWeight: 800,
+                  background: active ? 'var(--accent)' : 'var(--bg-pill)',
+                  color: active ? '#ffffff' : 'var(--text-primary)',
+                  borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
+                }}
+              >
+                {sec}s
+              </PillButton>
+            );
+          })}
+        </div>
       </div>
     </GlassCard>
   );

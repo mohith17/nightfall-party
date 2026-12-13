@@ -89,14 +89,17 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:join', async ({ code, playerName, playerToken }, ack) => {
+    const id = playerToken || socket.id;
+    const room = roomRegistry.getRoom(code);
+    if (!room) return ack({ ok: false, error: 'Room not found' });
     try {
-      const id = playerToken || socket.id;
-      const room = roomRegistry.getRoom(code);
-      if (!room) return ack({ ok: false, error: 'Room not found' });
-      await room.addPlayer(makePlayer(id, playerName, false));
+      // Join socket room BEFORE addPlayer broadcasts room:sync so 1st click enters immediately
       bindIdentity(room.state.code, id);
+      await room.addPlayer(makePlayer(id, playerName, false));
       ack({ ok: true });
     } catch (err) {
+      socketToIdentity.delete(socket.id);
+      void socket.leave(id);
       ack({ ok: false, error: (err as Error).message });
     }
   });
@@ -125,7 +128,6 @@ io.on('connection', (socket) => {
   socket.on('game:action', (a) => void getRoom()?.handleGameAction(myPlayerId(), a));
   socket.on('conductor:advancePhase', () => void getRoom()?.advancePhase(myPlayerId()));
 
-  // Squad & Secret Role Chat + Polls
   socket.on('chat:send', (payload) => {
     const text = typeof payload === 'string' ? payload : payload.text;
     const channel = typeof payload === 'string' ? undefined : payload.channel;
@@ -137,7 +139,6 @@ io.on('connection', (socket) => {
   socket.on('poll:createCustom', ({ question, options }) => void getRoom()?.createCustomPoll(myPlayerId(), question, options));
   socket.on('poll:vote', (optionIndex) => void getRoom()?.votePoll(myPlayerId(), optionIndex));
 
-  // Voice & LiveKit Sync
   socket.on('voice:getToken', async (ack) => {
     const room = getRoom();
     if (!room) return ack({ ok: false, error: 'Not in a room' });
@@ -158,7 +159,6 @@ io.on('connection', (socket) => {
   socket.on('voice:reportHealth', (status) => void getRoom()?.reportVoiceHealth(myPlayerId(), status));
   socket.on('voice:nudgePlayer', (targetId) => getRoom()?.nudgePlayerVoice(myPlayerId(), targetId));
 
-  // Party & Chaos Events
   socket.on('party:react', (emoji) => getRoom()?.sendReaction(myPlayerId(), emoji));
   socket.on('party:sound', (cue) => getRoom()?.triggerSoundCue(myPlayerId(), cue));
   socket.on('party:toggleSus', (targetId) => void getRoom()?.toggleSus(myPlayerId(), targetId));

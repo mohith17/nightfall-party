@@ -37,6 +37,13 @@ export interface DetectiveCaseEntry {
   isMafia: boolean;
 }
 
+export interface NightEventNotice {
+  id: string;
+  title: string;
+  message: string;
+  tone: 'mafia' | 'doctor' | 'detective' | 'dawn';
+}
+
 export interface MafiaClientView {
   phase: MafiaPhase;
   round: number;
@@ -46,6 +53,7 @@ export interface MafiaClientView {
   selectedTargetId: string | null;
   hasLockedNightAction: boolean;
   nightStatusAlert: string | null;
+  nightEventNotice: NightEventNotice | null;
   hasVotedToday: boolean;
   debateSkipCount: number;
   aliveCount: number;

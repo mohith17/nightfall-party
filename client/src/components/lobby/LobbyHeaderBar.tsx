@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { RoomState } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
-import { saveActiveRoom } from '../../socket/playerSession';
+import { clearActiveRoom } from '../../socket/playerSession';
 import { THEME_LIST } from '../../ui/theme/themeRegistry';
 import { PillButton } from '../../ui/primitives/PillButton';
 
@@ -30,7 +30,7 @@ const GAME_OPTIONS = [
   { id: 'wavelength', label: 'Vibe Dial', short: 'Vibe Dial', icon: <Radio size={13} /> },
 ];
 
-export function LobbyHeaderBar({ room, amIHost, myName, onExitRoom }: LobbyHeaderBarProps) {
+export function LobbyHeaderBar({ room, amIHost, onExitRoom }: LobbyHeaderBarProps) {
   const [copiedCode, setCopiedCode] = useState(false);
   const [openMenu, setOpenMenu] = useState<'THEME' | 'GAME' | null>(null);
   const controlsRef = useRef<HTMLDivElement | null>(null);
@@ -67,7 +67,8 @@ export function LobbyHeaderBar({ room, amIHost, myName, onExitRoom }: LobbyHeade
         flexWrap: 'wrap',
         gap: 12,
         position: 'relative',
-        zIndex: 25,
+        zIndex: 45,
+        transform: 'translateZ(0)',
       }}
     >
       <div>
@@ -88,10 +89,9 @@ export function LobbyHeaderBar({ room, amIHost, myName, onExitRoom }: LobbyHeade
         </div>
       </div>
 
-      {/* Right Controls: Theme Dropdown + Switch Game Dropdown + Exit */}
       <div
         ref={controlsRef}
-        style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
+        style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', position: 'relative', zIndex: 50 }}
       >
         {/* Theme Dropdown */}
         <div style={{ position: 'relative' }}>
@@ -100,20 +100,14 @@ export function LobbyHeaderBar({ room, amIHost, myName, onExitRoom }: LobbyHeade
             title={amIHost ? 'Change room theme' : 'Current room theme (Host controls)'}
             style={{ padding: '6px 11px', fontSize: '0.75rem', fontWeight: 700 }}
           >
-            <span
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: '50%',
-                background: activeTheme.dot,
-              }}
-            />
+            <span style={{ width: 8, height: 8, borderRadius: '50%', background: activeTheme.dot }} />
             <span>{activeTheme.label}</span>
             <ChevronDown size={13} />
           </PillButton>
 
           {openMenu === 'THEME' && (
             <div
+              onPointerDown={(e) => e.stopPropagation()}
               className="bloomm-card"
               style={{
                 position: 'absolute',
@@ -124,8 +118,8 @@ export function LobbyHeaderBar({ room, amIHost, myName, onExitRoom }: LobbyHeade
                 borderRadius: 16,
                 display: 'grid',
                 gap: 4,
-                zIndex: 40,
-                boxShadow: '0 14px 30px rgba(0,0,0,0.2)',
+                zIndex: 95,
+                boxShadow: '0 14px 30px rgba(0,0,0,0.28)',
               }}
             >
               <div style={{ fontSize: '0.66rem', fontWeight: 800, color: 'var(--text-muted)', padding: '3px 8px', display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -147,7 +141,7 @@ export function LobbyHeaderBar({ room, amIHost, myName, onExitRoom }: LobbyHeade
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       gap: 8,
-                      padding: '7px 10px',
+                      padding: '8px 10px',
                       borderRadius: 11,
                       border: 'none',
                       fontFamily: 'inherit',
@@ -190,6 +184,7 @@ export function LobbyHeaderBar({ room, amIHost, myName, onExitRoom }: LobbyHeade
 
           {openMenu === 'GAME' && (
             <div
+              onPointerDown={(e) => e.stopPropagation()}
               className="bloomm-card"
               style={{
                 position: 'absolute',
@@ -200,8 +195,8 @@ export function LobbyHeaderBar({ room, amIHost, myName, onExitRoom }: LobbyHeade
                 borderRadius: 16,
                 display: 'grid',
                 gap: 4,
-                zIndex: 40,
-                boxShadow: '0 14px 30px rgba(0,0,0,0.2)',
+                zIndex: 95,
+                boxShadow: '0 14px 30px rgba(0,0,0,0.28)',
               }}
             >
               <div style={{ fontSize: '0.66rem', fontWeight: 800, color: 'var(--text-muted)', padding: '3px 8px' }}>
@@ -223,7 +218,7 @@ export function LobbyHeaderBar({ room, amIHost, myName, onExitRoom }: LobbyHeade
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       gap: 8,
-                      padding: '7px 10px',
+                      padding: '8px 10px',
                       borderRadius: 11,
                       border: 'none',
                       fontFamily: 'inherit',
@@ -249,7 +244,7 @@ export function LobbyHeaderBar({ room, amIHost, myName, onExitRoom }: LobbyHeade
         {/* Exit Room */}
         <PillButton
           onClick={() => {
-            saveActiveRoom('', myName);
+            clearActiveRoom();
             socket.emit('room:leave');
             onExitRoom();
           }}

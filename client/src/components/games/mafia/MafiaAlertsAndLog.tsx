@@ -43,6 +43,16 @@ function parseHeadline(raw: string | null): { text: string; tone: 'danger' | 'sa
       tone: 'danger',
     };
   }
+  if (raw.startsWith('LEFT_WIN:')) {
+    const [, winner, name, role] = raw.split(':');
+    return {
+      text:
+        winner === 'TOWN'
+          ? `🚪 ${name} (${role}) left the match — no Mafia remain! TOWN WINS!`
+          : `🚪 ${name} (${role}) left the match — Mafia now outnumbers Town! MAFIA WINS!`,
+      tone: winner === 'TOWN' ? 'safe' : 'danger',
+    };
+  }
   if (raw.startsWith('LEFT_GAME:')) {
     const [, , name, role] = raw.split(':');
     return {
@@ -58,7 +68,6 @@ export function MafiaAlertsAndLog({ view, onReopenDossier }: MafiaAlertsAndLogPr
 
   return (
     <>
-      {/* Live Night Decision Progress Alert */}
       {view.nightStatusAlert && view.phase.startsWith('NIGHT_') && (
         <motion.div
           key={view.nightStatusAlert}
@@ -83,7 +92,6 @@ export function MafiaAlertsAndLog({ view, onReopenDossier }: MafiaAlertsAndLogPr
         </motion.div>
       )}
 
-      {/* Attention-Grabbing Morning / Vote / Exit Headline */}
       {parsed && (
         <motion.div
           key={parsed.text}
@@ -114,7 +122,6 @@ export function MafiaAlertsAndLog({ view, onReopenDossier }: MafiaAlertsAndLogPr
         </motion.div>
       )}
 
-      {/* Tombstone Last Will */}
       {view.latestTombstone && (
         <GlassCard
           style={{
@@ -136,7 +143,6 @@ export function MafiaAlertsAndLog({ view, onReopenDossier }: MafiaAlertsAndLogPr
         </GlassCard>
       )}
 
-      {/* Detective Persistent Case Notes Bar */}
       {view.detectiveHistory.length > 0 && (
         <GlassCard style={{ padding: '12px 16px', marginBottom: 14, display: 'grid', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.73rem', fontWeight: 800, color: '#38bdf8' }}>

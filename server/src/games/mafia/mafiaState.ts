@@ -3,6 +3,7 @@ import {
   DetectiveCaseEntry,
   MafiaPhase,
   MafiaRole,
+  NightEventNotice,
 } from '@nightfall/shared';
 
 export interface MafiaParticipant {
@@ -18,6 +19,7 @@ export interface InternalMafiaState {
   phase: MafiaPhase;
   phaseEndsAt: number | null;
   debateDurationMs: number;
+  nightDurationMs: number;
   conductorId: string | null;
   participants: Record<string, MafiaParticipant>;
   mafiaVotes: Record<string, string | null>;
@@ -26,6 +28,7 @@ export interface InternalMafiaState {
   detectiveReports: Record<string, DetectiveCaseEntry | null>;
   detectiveHistory: Record<string, DetectiveCaseEntry[]>;
   nightStatusAlert: string | null;
+  nightEventNotice: NightEventNotice | null;
   dayVotes: Record<string, string | null>;
   debateSkips: Record<string, boolean>;
   lastWills: Record<string, string>;
@@ -39,8 +42,8 @@ export interface InternalMafiaState {
 export const SYSTEM_PHASE_MS: Record<MafiaPhase, number | null> = {
   ROLE_REVEAL: 8_000,
   NIGHT_MAFIA: 25_000,
-  NIGHT_DOCTOR: 18_000,
-  NIGHT_DETECTIVE: 18_000,
+  NIGHT_DOCTOR: 25_000,
+  NIGHT_DETECTIVE: 25_000,
   MORNING_REVEAL: 8_000,
   DAY_DEBATE: 90_000,
   DAY_VOTING: 30_000,

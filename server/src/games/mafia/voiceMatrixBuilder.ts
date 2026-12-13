@@ -10,23 +10,32 @@ export function buildMafiaVoiceMatrix(
   const ghostIds = allPlayers.filter((p) => !p.isAlive).map((p) => p.id);
   const cId = state.conductorId;
 
-  // Open voice strictly in DAY_DEBATE, DAY_VOTING, and GAME_OVER
-  const openPhases = ['DAY_DEBATE', 'DAY_VOTING', 'GAME_OVER'];
-  if (openPhases.includes(state.phase)) {
-    const speakers = state.phase === 'GAME_OVER' ? [...aliveIds, ...ghostIds] : aliveIds;
-    if (cId) speakers.push(cId);
-
-    for (const id of [...aliveIds, ...(cId ? [cId] : [])]) {
+  if (state.phase === 'GAME_OVER') {
+    const everyone = [...aliveIds, ...ghostIds, ...(cId ? [cId] : [])];
+    for (const id of everyone) {
       matrix[id] = {
-        canSpeakTo: speakers.filter((s) => s !== id),
-        canHearFrom: speakers.filter((s) => s !== id),
+        canSpeakTo: everyone.filter((other) => other !== id),
+        canHearFrom: everyone.filter((other) => other !== id),
+        isGhostChannel: false,
+      };
+    }
+    return matrix;
+  }
+
+  // Open day voice strictly in DAY_DEBATE and DAY_VOTING (living players only; ghosts never heard by living)
+  if (state.phase === 'DAY_DEBATE' || state.phase === 'DAY_VOTING') {
+    const daySpeakers = [...aliveIds, ...(cId ? [cId] : [])];
+    for (const id of daySpeakers) {
+      matrix[id] = {
+        canSpeakTo: daySpeakers.filter((other) => other !== id),
+        canHearFrom: daySpeakers.filter((other) => other !== id),
         isGhostChannel: false,
       };
     }
     for (const id of ghostIds) {
       matrix[id] = {
         canSpeakTo: ghostIds.filter((g) => g !== id),
-        canHearFrom: [...speakers, ...ghostIds].filter((s) => s !== id),
+        canHearFrom: [...daySpeakers, ...ghostIds].filter((other) => other !== id),
         isGhostChannel: true,
       };
     }
@@ -34,12 +43,12 @@ export function buildMafiaVoiceMatrix(
   }
 
   // ROLE_REVEAL, NIGHT_MAFIA, NIGHT_DOCTOR, NIGHT_DETECTIVE, MORNING_REVEAL:
-  // All living players stay muted (no green mic leaks at night); roles coordinate via role chat
+  // Strict silence for all living players (zero green mic leaks); Ghosts stay isolated
   for (const p of allPlayers) {
     if (!p.isAlive) {
       matrix[p.id] = {
         canSpeakTo: ghostIds.filter((g) => g !== p.id),
-        canHearFrom: [...aliveIds, ...ghostIds].filter((s) => s !== p.id),
+        canHearFrom: [...aliveIds, ...ghostIds].filter((other) => other !== p.id),
         isGhostChannel: true,
       };
     } else {

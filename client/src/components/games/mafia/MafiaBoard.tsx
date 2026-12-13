@@ -18,6 +18,7 @@ import { SkyArcBanner } from './SkyArcBanner';
 import { MafiaPlayerGrid } from './MafiaPlayerGrid';
 import { MafiaAlertsAndLog } from './MafiaAlertsAndLog';
 import { DetectiveDossierModal } from './DetectiveDossierModal';
+import { NightEventPopup } from './NightEventPopup';
 
 interface MafiaBoardProps {
   room: RoomState;
@@ -46,7 +47,6 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
     return () => clearInterval(id);
   }, [phase.endsAt]);
 
-  // Automatically pop open the Detective Dossier Stamp once per round on MORNING_REVEAL
   useEffect(() => {
     if (
       view.phase === 'MORNING_REVEAL' &&
@@ -101,6 +101,8 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
 
   return (
     <div style={{ maxWidth: 960, margin: '0 auto', padding: '18px 16px 32px' }}>
+      <NightEventPopup notice={view.nightEventNotice} />
+
       <GlassCard
         style={{
           padding: '16px 20px',
@@ -161,7 +163,6 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
 
       {view.myRole === 'CONDUCTOR' && <ConductorConsole activeChannel={view.conductorChannel} />}
 
-      {/* Winner Banner: Every Player Can Independently Return to Lobby */}
       {view.phase === 'GAME_OVER' && view.winner && (
         <GlassCard
           style={{
@@ -190,7 +191,6 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
         <RoleRevealCard role={view.myRole} />
       </div>
 
-      {/* Night Action Lock / Skip Chance Bar */}
       {isMyNightTurn && (
         <GlassCard
           style={{

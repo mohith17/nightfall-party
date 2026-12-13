@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  LocalAudioTrack,
   LocalVideoTrack,
   Participant,
   RemoteParticipant,
@@ -70,6 +71,38 @@ export function useVoiceRoom(
       setConnectedVoiceIds(Array.from(ids));
     },
     [myId]
+  );
+
+  const getLocalMicTrack = (room: Room): LocalAudioTrack | null => {
+    const pub = Array.from(room.localParticipant.audioTrackPublications.values())[0];
+    return (pub?.audioTrack as LocalAudioTrack | undefined) ?? null;
+  };
+
+  // Instant <5ms mic mute/unmute without tearing down hardware stream
+  const applyInstantMicState = useCallback(
+    async (room: Room, shouldTransmit: boolean) => {
+      const existingTrack = getLocalMicTrack(room);
+      if (existingTrack) {
+        if (shouldTransmit) {
+          if (existingTrack.isMuted) await existingTrack.unmute();
+          socket.emit('voice:resync');
+        } else if (!existingTrack.isMuted) {
+          await existingTrack.mute();
+        }
+        setVoiceHealth((prev: VoiceHealthStatus) =>
+          prev === 'MIC_BLOCKED' || prev === 'MIC_BUSY' || prev === 'NO_MIC' ? 'HEALTHY' : prev
+        );
+        return;
+      }
+
+      if (shouldTransmit) {
+        await room.localParticipant.setMicrophoneEnabled(true, dspRef.current);
+        socket.emit('voice:trackPublished');
+        setVoiceNote('Voice Live');
+        setVoiceHealth('HEALTHY');
+      }
+    },
+    []
   );
 
   const unlockAudioPlayback = useCallback(() => {
@@ -165,7 +198,7 @@ export function useVoiceRoom(
     room.on(RoomEvent.ActiveSpeakersChanged, (speakers: Participant[]) => {
       const activeIds = speakers.map((s) => s.identity);
       setSpeakingIds(activeIds);
-      const meTalking = activeIds.includes(myId);
+      const meTalking = activeIds.includes(myId) && !isMutedRef.current && !isDeafenedRef.current;
       isSpeakingRef.current = meTalking;
       setIsSpeaking(meTalking);
     });
@@ -216,8 +249,10 @@ export function useVoiceRoom(
         await room.startAudio().catch(() => {});
 
         try {
+          // Publish mic track ONCE so phase transitions toggle instant mute/unmute with zero lag
+          await room.localParticipant.setMicrophoneEnabled(true, dspRef.current);
           const shouldTransmit = !isMutedRef.current && !isDeafenedRef.current;
-          await room.localParticipant.setMicrophoneEnabled(shouldTransmit, dspRef.current);
+          await applyInstantMicState(room, shouldTransmit);
           setVoiceNote('Voice Live');
           setVoiceHealth('HEALTHY');
           void devices.refreshAudioDevices();
@@ -250,23 +285,20 @@ export function useVoiceRoom(
       setConnectedVoiceIds([]);
       setVideoTrackMap({});
     };
-  }, [inRoom, roomCode, myId, reconnectNonce, syncParticipantRoster, devices.applyAudioElementSettings, devices.refreshAudioDevices]);
+  }, [inRoom, roomCode, myId, reconnectNonce, syncParticipantRoster, applyInstantMicState, devices.applyAudioElementSettings, devices.refreshAudioDevices]);
 
   useEffect(() => {
     const room = roomRef.current;
     if (!room || !sfuConnected) return;
     const shouldTransmit = !isMuted && !isDeafenedByPhase;
-    void room.localParticipant
-      .setMicrophoneEnabled(shouldTransmit, devices.dspOptions)
-      .then(() => {
-        setVoiceHealth((prev: VoiceHealthStatus) =>
-          prev === 'MIC_BLOCKED' || prev === 'MIC_BUSY' || prev === 'NO_MIC' ? 'HEALTHY' : prev
-        );
-      })
-      .catch((err) => {
-        if (shouldTransmit) setVoiceHealth(classifyMicError(err));
-      });
-  }, [isMuted, isDeafenedByPhase, sfuConnected, devices.dspOptions]);
+    if (!shouldTransmit) {
+      isSpeakingRef.current = false;
+      setIsSpeaking(false);
+    }
+    void applyInstantMicState(room, shouldTransmit).catch((err) => {
+      if (shouldTransmit) setVoiceHealth(classifyMicError(err));
+    });
+  }, [isMuted, isDeafenedByPhase, sfuConnected, applyInstantMicState]);
 
   useEffect(() => {
     const room = roomRef.current;
@@ -303,9 +335,34 @@ export function useVoiceRoom(
     if (!isNightPhase) setIsCamOn((prev) => !prev);
   };
 
+  // Fast in-place Resync: rebinds all peer audio + SFU permissions + mic track without disconnecting LiveKit
   const reconnectVoice = () => {
+    const room = roomRef.current;
+    if (room && room.state === 'connected') {
+      setIsReconnectingVoice(true);
+      setVoiceNote('Syncing audio...');
+      void room.startAudio().catch(() => {});
+      document.querySelectorAll<HTMLAudioElement>('audio[data-lk-peer]').forEach((el) => {
+        devices.applyAudioElementSettings(el, el.dataset.lkPeer ?? '');
+        if (el.paused) void el.play().catch(() => {});
+      });
+      const shouldTransmit = !isMutedRef.current && !isDeafenedRef.current;
+      void applyInstantMicState(room, shouldTransmit)
+        .then(() => {
+          socket.emit('voice:resync');
+          syncParticipantRoster(room);
+          setVoiceNote('Voice Live');
+          setVoiceHealth('HEALTHY');
+        })
+        .catch((err) => setVoiceHealth(classifyMicError(err)))
+        .finally(() => {
+          window.setTimeout(() => setIsReconnectingVoice(false), 350);
+        });
+      return;
+    }
+
     setIsReconnectingVoice(true);
-    setVoiceNote('Resyncing...');
+    setVoiceNote('Reconnecting...');
     setVoiceHealth('CONNECTING');
     socket.emit('voice:resync');
     setReconnectNonce((n) => n + 1);

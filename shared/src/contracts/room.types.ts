@@ -17,6 +17,7 @@ export interface MafiaSettings {
   doctorCount: number;
   detectiveCount: number;
   debateSeconds: 60 | 90 | 120;
+  nightSeconds: 15 | 25 | 35;
 }
 
 export interface Player {

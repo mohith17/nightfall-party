@@ -8,6 +8,7 @@ import {
   MafiaPhase,
   MafiaRole,
   MafiaSettings,
+  NightEventNotice,
 } from '@nightfall/shared';
 import { InternalMafiaState, SYSTEM_PHASE_MS } from './mafiaState.js';
 import { dealMafiaRoles } from './roleDealer.js';
@@ -60,6 +61,10 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
     const winner = evaluateWinner(mafiaState);
     if (winner) {
       mafiaState.winner = winner;
+      mafiaState.morningHeadline =
+        winner === 'TOWN'
+          ? `LEFT_WIN:TOWN:${leaver.name}:${leaver.role}`
+          : `LEFT_WIN:MAFIA:${leaver.name}:${leaver.role}`;
       mafiaState.phase = 'GAME_OVER';
       mafiaState.phaseEndsAt = null;
     } else {
@@ -92,11 +97,13 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
     settings?: MafiaSettings
   ): Promise<InternalMafiaState> {
     const debateDurationMs = (settings?.debateSeconds ?? 90) * 1000;
+    const nightDurationMs = (settings?.nightSeconds ?? 25) * 1000;
     const initial: ExtendedMafiaState = {
       round: 1,
       phase: 'ROLE_REVEAL',
-      phaseEndsAt: this.nextDeadline('ROLE_REVEAL', conductorId, debateDurationMs),
+      phaseEndsAt: this.nextDeadline('ROLE_REVEAL', conductorId, debateDurationMs, nightDurationMs),
       debateDurationMs,
+      nightDurationMs,
       conductorId,
       participants: dealMafiaRoles(playerIds, settings),
       mafiaVotes: {},
@@ -105,6 +112,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
       detectiveReports: {},
       detectiveHistory: {},
       nightStatusAlert: null,
+      nightEventNotice: null,
       dayVotes: {},
       debateSkips: {},
       lastWills: {},
@@ -138,20 +146,22 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
       return state;
     }
 
-    // Single locked decision per night role (player can pick a target OR skip once, no changing)
     if (action.type === 'NIGHT_TARGET') {
       if (state.phase === 'NIGHT_MAFIA' && actor.role === 'MAFIA') {
         if (playerId in state.mafiaVotes) return state;
         state.mafiaVotes[playerId] = action.targetId;
-        this.updateNightProgress(state);
+        this.updateNightProgress(state, { skipped: action.targetId === null });
       } else if (state.phase === 'NIGHT_DOCTOR' && actor.role === 'DOCTOR') {
         if (playerId in state.doctorTargets) return state;
         state.doctorTargets[playerId] = action.targetId;
-        this.updateNightProgress(state, action.targetId === playerId);
+        this.updateNightProgress(state, {
+          skipped: action.targetId === null,
+          selfHealed: action.targetId === playerId,
+        });
       } else if (state.phase === 'NIGHT_DETECTIVE' && actor.role === 'DETECTIVE') {
         if (playerId in state.detectiveTargets) return state;
         state.detectiveTargets[playerId] = action.targetId;
-        this.updateNightProgress(state);
+        this.updateNightProgress(state, { skipped: action.targetId === null });
       }
       return state;
     }
@@ -173,44 +183,89 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
     return state;
   }
 
-  private updateNightProgress(state: InternalMafiaState, justSelfHealed = false): void {
+  private makeNotice(
+    title: string,
+    message: string,
+    tone: NightEventNotice['tone']
+  ): NightEventNotice {
+    return {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title,
+      message,
+      tone,
+    };
+  }
+
+  private updateNightProgress(
+    state: InternalMafiaState,
+    opts: { skipped?: boolean; selfHealed?: boolean } = {}
+  ): void {
     const alive = Object.values(state.participants).filter((p) => p.isAlive);
 
     if (state.phase === 'NIGHT_MAFIA') {
       const mafia = alive.filter((p) => p.role === 'MAFIA');
       const locked = mafia.filter((m) => m.id in state.mafiaVotes).length;
       if (mafia.length > 0 && locked >= mafia.length) {
-        state.nightStatusAlert = '🔪 All Mafia locked in their decision! Advancing in 2s...';
+        const msg = opts.skipped
+          ? 'All Mafia locked in (held fire) — advancing in 3s!'
+          : 'All Mafia locked in their target — advancing in 3s!';
+        state.nightStatusAlert = `🔪 ${msg}`;
+        state.nightEventNotice = this.makeNotice('MAFIA DECISION LOCKED', msg, 'mafia');
         if (!state.conductorId && state.phaseEndsAt) {
-          state.phaseEndsAt = Math.min(state.phaseEndsAt, Date.now() + 2_000);
+          state.phaseEndsAt = Math.min(state.phaseEndsAt, Date.now() + 3_000);
         }
       } else if (locked > 0) {
-        state.nightStatusAlert = `🔪 ${locked}/${mafia.length} Mafia locked in — waiting for teammates...`;
+        const msg = `Mafia locked in (${locked}/${mafia.length}) — waiting for teammates...`;
+        state.nightStatusAlert = `🔪 ${msg}`;
+        state.nightEventNotice = this.makeNotice('MAFIA MOVE', msg, 'mafia');
       }
     } else if (state.phase === 'NIGHT_DOCTOR') {
       const docs = alive.filter((p) => p.role === 'DOCTOR');
       const locked = docs.filter((d) => d.id in state.doctorTargets).length;
-      const prefix = justSelfHealed ? '🩺 A Doctor saved themselves! ' : '🩺 A Doctor locked in a save! ';
+      const actionText = opts.selfHealed
+        ? 'A Doctor chose to save themselves!'
+        : opts.skipped
+          ? 'A Doctor skipped their save!'
+          : 'A Doctor locked in a protection!';
       if (docs.length > 0 && locked >= docs.length) {
-        state.nightStatusAlert = `${prefix}All Doctors chose — advancing in 2s...`;
+        const msg = `${actionText} All Doctors chose — advancing in 3s!`;
+        state.nightStatusAlert = `🩺 ${msg}`;
+        state.nightEventNotice = this.makeNotice('DOCTOR DECISION LOCKED', msg, 'doctor');
         if (!state.conductorId && state.phaseEndsAt) {
-          state.phaseEndsAt = Math.min(state.phaseEndsAt, Date.now() + 2_000);
+          state.phaseEndsAt = Math.min(state.phaseEndsAt, Date.now() + 3_000);
         }
       } else if (locked > 0) {
-        state.nightStatusAlert = `${prefix}Waiting for the next Doctor (${locked}/${docs.length})...`;
+        const msg = `${actionText} Waiting for the next Doctor (${locked}/${docs.length})...`;
+        state.nightStatusAlert = `🩺 ${msg}`;
+        state.nightEventNotice = this.makeNotice('DOCTOR MOVE', msg, 'doctor');
       }
     } else if (state.phase === 'NIGHT_DETECTIVE') {
       const dets = alive.filter((p) => p.role === 'DETECTIVE');
       const locked = dets.filter((d) => d.id in state.detectiveTargets).length;
       if (dets.length > 0 && locked >= dets.length) {
-        state.nightStatusAlert = '🔍 All Detectives locked in their leads! Advancing in 2s...';
+        const msg = 'All Detectives locked in their leads — advancing in 3s!';
+        state.nightStatusAlert = `🔍 ${msg}`;
+        state.nightEventNotice = this.makeNotice('DETECTIVE DECISION LOCKED', msg, 'detective');
         if (!state.conductorId && state.phaseEndsAt) {
-          state.phaseEndsAt = Math.min(state.phaseEndsAt, Date.now() + 2_000);
+          state.phaseEndsAt = Math.min(state.phaseEndsAt, Date.now() + 3_000);
         }
       } else if (locked > 0) {
-        state.nightStatusAlert = `🔍 ${locked}/${dets.length} Detectives locked in — waiting for the next Detective...`;
+        const msg = `Detective locked in (${locked}/${dets.length}) — waiting for the next Detective...`;
+        state.nightStatusAlert = `🔍 ${msg}`;
+        state.nightEventNotice = this.makeNotice('DETECTIVE MOVE', msg, 'detective');
       }
     }
+  }
+
+  private formatDawnPopupMessage(raw: string | null): string {
+    if (!raw) return 'Dawn breaks over the town.';
+    if (raw === 'DOCTOR_SAVED') return 'Mafia attacked last night, but the Doctor saved their target!';
+    if (raw === 'PEACEFUL_NIGHT') return 'Mafia held their fire last night — nobody was eliminated.';
+    if (raw.startsWith('ELIMINATED:')) {
+      const [, , name, role] = raw.split(':');
+      return `${name} was eliminated during the night — they were a ${role}!`;
+    }
+    return raw;
   }
 
   async onTimerExpire(state: InternalMafiaState): Promise<InternalMafiaState> {
@@ -297,9 +352,19 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
             ? '🔍 Detective is investigating a suspect...'
             : null;
 
+    state.nightEventNotice =
+      nextPhase === 'MORNING_REVEAL'
+        ? this.makeNotice('DAWN REPORT', this.formatDawnPopupMessage(state.morningHeadline), 'dawn')
+        : null;
+
     state.phase = nextPhase;
     state.conductorChannel = nextPhase === 'NIGHT_MAFIA' ? 'MAFIA' : 'ALL';
-    state.phaseEndsAt = this.nextDeadline(nextPhase, state.conductorId, state.debateDurationMs);
+    state.phaseEndsAt = this.nextDeadline(
+      nextPhase,
+      state.conductorId,
+      state.debateDurationMs,
+      state.nightDurationMs
+    );
     return state;
   }
 
@@ -363,6 +428,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
               : (state.dayVotes[viewerId] ?? null),
       hasLockedNightAction,
       nightStatusAlert: state.nightStatusAlert,
+      nightEventNotice: state.nightEventNotice,
       hasVotedToday: viewerId in state.dayVotes,
       debateSkipCount: aliveList.filter((p) => state.debateSkips[p.id]).length,
       aliveCount: aliveList.length,
@@ -377,9 +443,17 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
     };
   }
 
-  private nextDeadline(phase: MafiaPhase, conductorId: string | null, debateDurationMs: number): number | null {
+  private nextDeadline(
+    phase: MafiaPhase,
+    conductorId: string | null,
+    debateDurationMs: number,
+    nightDurationMs: number
+  ): number | null {
     if (conductorId) return null;
     if (phase === 'DAY_DEBATE') return Date.now() + debateDurationMs;
+    if (phase === 'NIGHT_MAFIA' || phase === 'NIGHT_DOCTOR' || phase === 'NIGHT_DETECTIVE') {
+      return Date.now() + nightDurationMs;
+    }
     const duration = SYSTEM_PHASE_MS[phase];
     return duration ? Date.now() + duration : null;
   }

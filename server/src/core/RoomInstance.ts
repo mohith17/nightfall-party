@@ -50,7 +50,13 @@ export class RoomInstance {
       status: 'LOBBY',
       players: [{ ...host, inWaitingLounge: false, readyInLobby: true, voiceHealth: 'CONNECTING' }],
       maxPlayers: initialEngine.maxPlayers,
-      mafiaSettings: { mafiaCount: 1, doctorCount: 1, detectiveCount: 1, debateSeconds: 90 },
+      mafiaSettings: {
+        mafiaCount: 1,
+        doctorCount: 1,
+        detectiveCount: 1,
+        debateSeconds: 90,
+        nightSeconds: 25,
+      },
     };
   }
 
@@ -92,6 +98,15 @@ export class RoomInstance {
       if (this.state.status !== 'LOBBY' || this.state.gameId === nextGameId) return;
       if (!this.state.players.some((p) => p.id === requesterId && p.isHost)) return;
       const nextEngine = this.resolveEngine(nextGameId);
+      if (this.state.players.length > nextEngine.maxPlayers) {
+        this.io
+          .to(requesterId)
+          .emit(
+            'room:error',
+            `Cannot switch: room has ${this.state.players.length} players (max ${nextEngine.maxPlayers} for this mode).`
+          );
+        return;
+      }
       this.engine = nextEngine;
       this.state.gameId = nextEngine.gameId;
       this.state.maxPlayers = nextEngine.maxPlayers;
@@ -153,7 +168,9 @@ export class RoomInstance {
         return;
       }
 
-      if (this.state.players.length >= 15) throw new Error('Room is full (15/15)');
+      if (this.state.players.length >= this.state.maxPlayers) {
+        throw new Error(`Room is full (${this.state.maxPlayers}/${this.state.maxPlayers})`);
+      }
       this.state.players.push({
         ...player,
         name: cleanName,
@@ -220,9 +237,9 @@ export class RoomInstance {
         (this.engine as { onPlayerLeave?: (s: unknown, id: string) => void })
           .onPlayerLeave?.(this.gameState, playerId);
         if (this.engine.getPhaseSnapshot(this.gameState).phaseName === 'GAME_OVER' && this.phaseTimer) {
-          this.finalizeLobbyReturnIfAllReady();
           clearTimeout(this.phaseTimer);
         }
+        this.finalizeLobbyReturnIfAllReady();
       }
       this.broadcastSync(true);
       return false;
@@ -283,8 +300,7 @@ export class RoomInstance {
 
   private finalizeLobbyReturnIfAllReady(): void {
     if (this.state.status !== 'IN_GAME' || !this.gameState) return;
-    const phaseName = this.engine.getPhaseSnapshot(this.gameState).phaseName;
-    if (phaseName !== 'GAME_OVER') return;
+    if (this.engine.getPhaseSnapshot(this.gameState).phaseName !== 'GAME_OVER') return;
     if (this.state.players.every((p) => !p.isConnected || p.readyInLobby !== false)) {
       this.gameState = null;
       this.state.status = 'LOBBY';
