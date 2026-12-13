@@ -1,6 +1,7 @@
 import { Server } from 'socket.io';
 import {
   ChaosMutatorId,
+  ChatChannel,
   ClientToServerEvents,
   ConductorMode,
   IGameEngine,
@@ -47,26 +48,17 @@ export class RoomInstance {
       theme: 'pastel-cream',
       conductorMode: 'SYSTEM',
       status: 'LOBBY',
-      players: [{ ...host, inWaitingLounge: false, voiceHealth: 'CONNECTING' }],
+      players: [{ ...host, inWaitingLounge: false, readyInLobby: true, voiceHealth: 'CONNECTING' }],
       maxPlayers: initialEngine.maxPlayers,
-      mafiaSettings: {
-        mafiaCount: 1,
-        doctorCount: 1,
-        detectiveCount: 1,
-        debateSeconds: 90,
-      },
+      mafiaSettings: { mafiaCount: 1, doctorCount: 1, detectiveCount: 1, debateSeconds: 90 },
     };
   }
 
   private syncEngineHostShield(): void {
     if (!this.gameState) return;
-    const host = this.state.players.find(
-      (p) => p.isHost && p.name.trim().toLowerCase() === 'mohh'
-    );
-    const engineWithShield = this.engine as IGameEngine & {
-      syncProtectedHost?: (state: unknown, hostId: string | null) => void;
-    };
-    engineWithShield.syncProtectedHost?.(this.gameState, host ? host.id : null);
+    const host = this.state.players.find((p) => p.isHost && p.name.trim().toLowerCase() === 'mohh');
+    (this.engine as { syncProtectedHost?: (s: unknown, id: string | null) => void })
+      .syncProtectedHost?.(this.gameState, host ? host.id : null);
   }
 
   private getAlivePlayerIds(): string[] {
@@ -86,44 +78,31 @@ export class RoomInstance {
   }
 
   getVoiceMatrix(): Record<string, VoicePermissions> {
-    const phaseName = this.gameState
-      ? this.engine.getPhaseSnapshot(this.gameState).phaseName
-      : 'LOBBY';
+    const phaseName = this.gameState ? this.engine.getPhaseSnapshot(this.gameState).phaseName : 'LOBBY';
     const spotlightId = this.party.getSpotlightPlayerId(
       this.state.status === 'IN_GAME',
       phaseName,
       this.getAlivePlayerIds()
     );
-    return computeRoomVoiceMatrix(
-      this.state.status,
-      this.state.players,
-      this.engine,
-      this.gameState,
-      spotlightId
-    );
+    return computeRoomVoiceMatrix(this.state.status, this.state.players, this.engine, this.gameState, spotlightId);
   }
 
   async switchGame(requesterId: string, nextGameId: string): Promise<void> {
     return this.queue.enqueue(async () => {
       if (this.state.status !== 'LOBBY' || this.state.gameId === nextGameId) return;
       if (!this.state.players.some((p) => p.id === requesterId && p.isHost)) return;
-
       const nextEngine = this.resolveEngine(nextGameId);
       this.engine = nextEngine;
       this.state.gameId = nextEngine.gameId;
       this.state.maxPlayers = nextEngine.maxPlayers;
       if (nextGameId !== 'mafia') this.party.chaosMutator = 'NONE';
-
       const labels: Record<string, string> = {
         mafia: 'Nightfall: Mafia',
         undercover: 'Undercover: Word Bluff',
         avalon: 'Secret Council',
         wavelength: 'Vibe Dial',
       };
-      this.chatAndPolls.pushSystemMessage(
-        '🎮 Arena',
-        `Host switched the lobby game to ${labels[nextGameId] ?? nextGameId}.`
-      );
+      this.chatAndPolls.pushSystemMessage('🎮 Arena', `Host switched the lobby game to ${labels[nextGameId] ?? nextGameId}.`);
       this.broadcastSync(false);
     });
   }
@@ -144,7 +123,6 @@ export class RoomInstance {
       if (!player || player.inWaitingLounge) return;
       const view = this.engine.sanitizeForPlayer(this.gameState, playerId) as { isAlive?: boolean } | null;
       if (!view?.isAlive) return;
-
       const clean = this.party.consumeAnonymousWhisper(playerId, rawText);
       if (!clean) return;
       this.chatAndPolls.pushAnonymousWhisper(clean);
@@ -165,6 +143,11 @@ export class RoomInstance {
         this.clearDisconnectTimer(player.id);
         existing.isConnected = true;
         existing.name = cleanName;
+        if (this.state.status === 'IN_GAME' && this.gameState) {
+          const leftEarlier = (this.engine as { hasParticipantLeft?: (s: unknown, id: string) => boolean })
+            .hasParticipantLeft?.(this.gameState, player.id);
+          if (leftEarlier) existing.inWaitingLounge = true;
+        }
         this.syncEngineHostShield();
         this.broadcastSync(true);
         return;
@@ -175,6 +158,7 @@ export class RoomInstance {
         ...player,
         name: cleanName,
         inWaitingLounge: this.state.status === 'IN_GAME',
+        readyInLobby: true,
         voiceHealth: 'CONNECTING',
       });
       this.broadcastSync(true);
@@ -197,7 +181,6 @@ export class RoomInstance {
     if (!player) return;
     player.isConnected = false;
     this.broadcastSync(false);
-
     this.clearDisconnectTimer(playerId);
     const graceMs = this.state.status === 'IN_GAME' ? 45_000 : 15_000;
     const timer = setTimeout(() => {
@@ -229,10 +212,16 @@ export class RoomInstance {
         this.party.stopSpotlightCycle();
         return true;
       }
-
       if (removed.isHost) {
         this.state.players[0].isHost = true;
         this.syncEngineHostShield();
+      }
+      if (this.state.status === 'IN_GAME' && this.gameState) {
+        (this.engine as { onPlayerLeave?: (s: unknown, id: string) => void })
+          .onPlayerLeave?.(this.gameState, playerId);
+        if (this.engine.getPhaseSnapshot(this.gameState).phaseName === 'GAME_OVER' && this.phaseTimer) {
+          clearTimeout(this.phaseTimer);
+        }
       }
       this.broadcastSync(true);
       return false;
@@ -254,8 +243,7 @@ export class RoomInstance {
 
   async kickPlayer(requesterId: string, targetId: string): Promise<void> {
     return this.queue.enqueue(async () => {
-      const isHost = this.state.players.some((p) => p.id === requesterId && p.isHost);
-      if (!isHost || requesterId === targetId) return;
+      if (!this.state.players.some((p) => p.id === requesterId && p.isHost) || requesterId === targetId) return;
       this.performKick(targetId, 'You were removed by the host.');
       this.broadcastSync(true);
     });
@@ -271,6 +259,40 @@ export class RoomInstance {
       this.syncEngineHostShield();
     }
     this.io.to(targetId).emit('room:kicked', reason);
+  }
+
+  async returnToLobby(playerId: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      const player = this.state.players.find((p) => p.id === playerId);
+      if (!player) return;
+      player.readyInLobby = true;
+      this.finalizeLobbyReturnIfAllReady();
+      this.broadcastSync(false);
+    });
+  }
+
+  async bringAllToLobby(requesterId: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (!this.state.players.some((p) => p.id === requesterId && p.isHost)) return;
+      this.state.players.forEach((p) => (p.readyInLobby = true));
+      this.finalizeLobbyReturnIfAllReady();
+      this.broadcastSync(false);
+    });
+  }
+
+  private finalizeLobbyReturnIfAllReady(): void {
+    if (this.state.status !== 'IN_GAME' || !this.gameState) return;
+    const phaseName = this.engine.getPhaseSnapshot(this.gameState).phaseName;
+    if (phaseName !== 'GAME_OVER') return;
+    if (this.state.players.every((p) => !p.isConnected || p.readyInLobby !== false)) {
+      this.gameState = null;
+      this.state.status = 'LOBBY';
+      this.state.players.forEach((p) => {
+        p.inWaitingLounge = false;
+        p.readyInLobby = true;
+      });
+      this.party.resetForNewMatch();
+    }
   }
 
   async reportVoiceHealth(playerId: string, status: VoiceHealthStatus): Promise<void> {
@@ -301,9 +323,7 @@ export class RoomInstance {
 
   triggerSoundCue(playerId: string, cue: SoundCueId): void {
     const sender = this.state.players.find((p) => p.id === playerId);
-    if (sender && !sender.inWaitingLounge) {
-      this.party.triggerSoundCue(this.io, this.state.players, sender, cue);
-    }
+    if (sender && !sender.inWaitingLounge) this.party.triggerSoundCue(this.io, this.state.players, sender, cue);
   }
 
   async toggleSus(requesterId: string, targetId: string): Promise<void> {
@@ -328,21 +348,32 @@ export class RoomInstance {
     });
   }
 
-  async sendChat(playerId: string, rawText: string): Promise<void> {
+  async sendChat(playerId: string, rawText: string, requestedChannel?: ChatChannel): Promise<void> {
     return this.queue.enqueue(async () => {
       const sender = this.state.players.find((p) => p.id === playerId);
       if (!sender) return;
-      const phaseName = this.gameState ? this.engine.getPhaseSnapshot(this.gameState).phaseName : 'LOBBY';
-      const perms = this.getVoiceMatrix()[playerId];
-      const added = this.chatAndPolls.addPlayerMessage(
-        sender,
-        rawText,
-        this.state.status === 'IN_GAME',
-        phaseName,
-        Boolean(perms?.isGhostChannel),
-        perms?.canSpeakTo.length ?? 0
-      );
-      if (added) this.broadcastSync(false);
+      const inGame = this.state.status === 'IN_GAME' && Boolean(this.gameState);
+      const phaseName = inGame ? this.engine.getPhaseSnapshot(this.gameState).phaseName : 'LOBBY';
+      const view =
+        inGame && !sender.inWaitingLounge
+          ? (this.engine.sanitizeForPlayer(this.gameState, playerId) as { myRole?: string; isAlive?: boolean })
+          : null;
+      if (this.chatAndPolls.addPlayerMessage(sender, rawText, requestedChannel, inGame, phaseName, view)) {
+        this.broadcastSync(false);
+      }
+    });
+  }
+
+  async editChat(playerId: string, messageId: string, rawText: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.chatAndPolls.editMessage(playerId, messageId, rawText)) this.broadcastSync(false);
+    });
+  }
+
+  async deleteChat(playerId: string, messageId: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      const requester = this.state.players.find((p) => p.id === playerId);
+      if (requester && this.chatAndPolls.deleteMessage(requester, messageId)) this.broadcastSync(false);
     });
   }
 
@@ -360,9 +391,7 @@ export class RoomInstance {
   async createCustomPoll(requesterId: string, question: string, options: string[]): Promise<void> {
     return this.queue.enqueue(async () => {
       const req = this.state.players.find((p) => p.id === requesterId);
-      if (req && this.chatAndPolls.createCustomPoll(req, question, options)) {
-        this.broadcastSync(false);
-      }
+      if (req && this.chatAndPolls.createCustomPoll(req, question, options)) this.broadcastSync(false);
     });
   }
 
@@ -383,7 +412,10 @@ export class RoomInstance {
       this.party.emitRecapIfNeeded(this.io, this.state.gameId, this.state.players, this.engine, this.gameState);
       this.gameState = null;
       this.state.status = 'LOBBY';
-      this.state.players.forEach((p) => (p.inWaitingLounge = false));
+      this.state.players.forEach((p) => {
+        p.inWaitingLounge = false;
+        p.readyInLobby = true;
+      });
       this.party.resetForNewMatch();
       this.broadcastSync(true);
     });
@@ -429,17 +461,21 @@ export class RoomInstance {
     return this.queue.enqueue(async () => {
       const host = this.state.players.find((p) => p.id === requesterId && p.isHost);
       if (!host) throw new Error('Only the host can start the game');
+      if (this.state.players.some((p) => p.isConnected && p.readyInLobby === false)) {
+        throw new Error('Waiting for all players to return to the lobby first');
+      }
       const conductor = this.state.players.find((p) => p.isConductor);
       if (this.state.conductorMode === 'HUMAN' && !conductor) {
         throw new Error('Someone must claim the Conductor crown first');
       }
 
-      this.state.players.forEach((p) => (p.inWaitingLounge = false));
+      this.state.players.forEach((p) => {
+        p.inWaitingLounge = false;
+        p.readyInLobby = true;
+      });
       const conductorId = this.state.conductorMode === 'HUMAN' ? (conductor?.id ?? null) : null;
       const activeIds = this.state.players.filter((p) => p.id !== conductorId).map((p) => p.id);
-      if (activeIds.length < this.engine.minPlayers) {
-        throw new Error(`Need at least ${this.engine.minPlayers} active players`);
-      }
+      if (activeIds.length < this.engine.minPlayers) throw new Error(`Need at least ${this.engine.minPlayers} active players`);
       if (activeIds.length > this.engine.maxPlayers) {
         throw new Error(`${this.engine.gameId.toUpperCase()} supports up to ${this.engine.maxPlayers} players`);
       }
@@ -447,12 +483,11 @@ export class RoomInstance {
       this.lastPhaseName = '';
       this.party.resetForNewMatch();
       this.gameState = await this.engine.initGame(activeIds, conductorId, this.state.mafiaSettings);
+      (this.engine as { syncPlayerNames?: (s: unknown, names: Record<string, string>) => void })
+        .syncPlayerNames?.(this.gameState, Object.fromEntries(this.state.players.map((p) => [p.id, p.name])));
       this.syncEngineHostShield();
-
-      const engineWithChaos = this.engine as IGameEngine & {
-        applyChaosMutator?: (state: unknown, mutator: ChaosMutatorId) => void;
-      };
-      engineWithChaos.applyChaosMutator?.(this.gameState, this.party.chaosMutator);
+      (this.engine as { applyChaosMutator?: (s: unknown, m: ChaosMutatorId) => void })
+        .applyChaosMutator?.(this.gameState, this.party.chaosMutator);
 
       this.state.status = 'IN_GAME';
       this.schedulePhaseTimer();
@@ -503,6 +538,11 @@ export class RoomInstance {
       this.party.onPhaseTransition(currentPhaseName, () => {
         void this.queue.enqueue(async () => this.broadcastSync(true));
       });
+      if (currentPhaseName === 'GAME_OVER') {
+        this.state.players.forEach((p) => {
+          if (!p.inWaitingLounge) p.readyInLobby = false;
+        });
+      }
       if (/OVER|WIN|END/i.test(currentPhaseName)) {
         this.party.emitRecapIfNeeded(this.io, this.state.gameId, this.state.players, this.engine, this.gameState);
       }
@@ -533,7 +573,7 @@ export class RoomInstance {
         room: this.state,
         phase,
         gameView: view,
-        chat: this.chatAndPolls.getVisibleChatFor(player, this.state.status === 'IN_GAME', view),
+        chat: this.chatAndPolls.getVisibleChatFor(player, this.state.status === 'IN_GAME', currentPhaseName, view),
         poll: this.chatAndPolls.activePoll,
         party: partySnapshot,
         chaos: chaosSnapshot,

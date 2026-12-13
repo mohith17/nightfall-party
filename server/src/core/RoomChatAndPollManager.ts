@@ -13,7 +13,7 @@ export class RoomChatAndPollManager {
       channel: 'PUBLIC',
       timestamp: Date.now(),
     });
-    if (this.chatLog.length > 80) this.chatLog.shift();
+    if (this.chatLog.length > 100) this.chatLog.shift();
   }
 
   pushAnonymousWhisper(text: string): void {
@@ -25,30 +25,39 @@ export class RoomChatAndPollManager {
       channel: 'PUBLIC',
       timestamp: Date.now(),
     });
-    if (this.chatLog.length > 80) this.chatLog.shift();
+    if (this.chatLog.length > 100) this.chatLog.shift();
   }
 
   addPlayerMessage(
     sender: Player,
     rawText: string,
+    requestedChannel: ChatChannel | undefined,
     inGame: boolean,
     phaseName: string,
-    isGhost: boolean,
-    canSpeakCount: number
+    view: { myRole?: string; isAlive?: boolean } | null
   ): boolean {
     const text = rawText.trim().slice(0, 280);
-    if (!text) return false;
-    if (inGame && sender.inWaitingLounge) return false;
+    if (!text || (inGame && sender.inWaitingLounge)) return false;
 
     let channel: ChatChannel = 'PUBLIC';
-    if (inGame) {
-      if (isGhost) {
+    if (inGame && view && phaseName !== 'GAME_OVER') {
+      if (!view.isAlive) {
         channel = 'GHOST';
-      } else if (phaseName.startsWith('NIGHT_')) {
-        if (phaseName === 'NIGHT_MAFIA' && canSpeakCount > 0) {
-          channel = 'MAFIA';
-        } else {
-          return false;
+      } else {
+        const roleChannel: ChatChannel | null =
+          view.myRole === 'MAFIA'
+            ? 'MAFIA'
+            : view.myRole === 'DOCTOR'
+              ? 'DOCTOR'
+              : view.myRole === 'DETECTIVE'
+                ? 'DETECTIVE'
+                : null;
+
+        if (phaseName.startsWith('NIGHT_')) {
+          if (!roleChannel) return false;
+          channel = roleChannel;
+        } else if (requestedChannel && requestedChannel === roleChannel) {
+          channel = roleChannel;
         }
       }
     }
@@ -61,21 +70,47 @@ export class RoomChatAndPollManager {
       channel,
       timestamp: Date.now(),
     });
-    if (this.chatLog.length > 80) this.chatLog.shift();
+    if (this.chatLog.length > 100) this.chatLog.shift();
+    return true;
+  }
+
+  editMessage(requesterId: string, messageId: string, rawText: string): boolean {
+    const text = rawText.trim().slice(0, 280);
+    if (!text) return false;
+    const msg = this.chatLog.find((m) => m.id === messageId);
+    if (!msg || msg.senderId !== requesterId) return false;
+    msg.text = text;
+    msg.edited = true;
+    return true;
+  }
+
+  deleteMessage(requester: Player, messageId: string): boolean {
+    const idx = this.chatLog.findIndex((m) => m.id === messageId);
+    if (idx === -1) return false;
+    const msg = this.chatLog[idx];
+    if (msg.senderId !== requester.id && !requester.isHost) return false;
+    this.chatLog.splice(idx, 1);
     return true;
   }
 
   getVisibleChatFor(
     player: Player,
     inGame: boolean,
+    phaseName: string,
     view: { myRole?: string; isAlive?: boolean } | null
   ): ChatMessage[] {
+    // Unlock ALL secret role chats at GAME_OVER, in LOBBY, for Conductor, or for Waiting Lounge spectators
+    const unlockAll =
+      !inGame ||
+      phaseName === 'GAME_OVER' ||
+      player.inWaitingLounge ||
+      view?.myRole === 'CONDUCTOR';
+
     return this.chatLog.filter((m) => {
-      if (m.channel === 'PUBLIC') return true;
-      if (!inGame || !view || player.inWaitingLounge) return false;
-      if (m.channel === 'MAFIA') return view.myRole === 'MAFIA' || view.myRole === 'CONDUCTOR';
-      if (m.channel === 'GHOST') return !view.isAlive || view.myRole === 'CONDUCTOR';
-      return false;
+      if (unlockAll || m.channel === 'PUBLIC') return true;
+      if (!view) return false;
+      if (m.channel === 'GHOST') return !view.isAlive;
+      return m.channel === view.myRole;
     });
   }
 
@@ -97,7 +132,6 @@ export class RoomChatAndPollManager {
   createCustomPoll(requester: Player, question: string, options: string[]): boolean {
     const cleanOpts = options.map((o) => o.trim()).filter(Boolean).slice(0, 4);
     if (!question.trim() || cleanOpts.length < 2) return false;
-
     this.activePoll = {
       id: `poll-${Date.now()}`,
       kind: 'CUSTOM',

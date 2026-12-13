@@ -1,7 +1,7 @@
 export type ThemeId = 'pastel-cream' | 'burgundy-noir' | 'midnight-slate';
 export type ConductorMode = 'SYSTEM' | 'HUMAN';
 export type RoomStatus = 'LOBBY' | 'IN_GAME';
-export type ChatChannel = 'PUBLIC' | 'MAFIA' | 'GHOST';
+export type ChatChannel = 'PUBLIC' | 'MAFIA' | 'DOCTOR' | 'DETECTIVE' | 'GHOST';
 
 export type VoiceHealthStatus =
   | 'HEALTHY'
@@ -28,6 +28,7 @@ export interface Player {
   isConnected: boolean;
   isMuted: boolean;
   inWaitingLounge?: boolean;
+  readyInLobby?: boolean;
   voiceHealth?: VoiceHealthStatus;
 }
 
@@ -38,6 +39,7 @@ export interface ChatMessage {
   text: string;
   channel: ChatChannel;
   timestamp: number;
+  edited?: boolean;
 }
 
 export interface RoomPoll {

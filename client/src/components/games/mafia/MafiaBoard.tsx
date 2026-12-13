@@ -1,23 +1,23 @@
 import { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import {
   Clock,
   FastForward,
   FileText,
   LogOut,
-  Search,
+  SkipForward,
   Trophy,
 } from 'lucide-react';
-import { GamePhaseSnapshot, MafiaClientView, RoomState } from '@nightfall/shared';
+import { DetectiveCaseEntry, GamePhaseSnapshot, MafiaClientView, RoomState } from '@nightfall/shared';
 import { socket } from '../../../socket/socketClient';
 import { clearActiveRoom } from '../../../socket/playerSession';
-import { SPRING_GENTLE } from '../../../ui/motion/presets';
 import { GlassCard } from '../../../ui/primitives/GlassCard';
 import { PillButton } from '../../../ui/primitives/PillButton';
 import { RoleRevealCard } from './RoleRevealCard';
 import { ConductorConsole } from './ConductorConsole';
 import { SkyArcBanner } from './SkyArcBanner';
 import { MafiaPlayerGrid } from './MafiaPlayerGrid';
+import { MafiaAlertsAndLog } from './MafiaAlertsAndLog';
+import { DetectiveDossierModal } from './DetectiveDossierModal';
 
 interface MafiaBoardProps {
   room: RoomState;
@@ -31,6 +31,8 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [willDraft, setWillDraft] = useState(view.myLastWill ?? '');
   const [willSaved, setWillSaved] = useState(false);
+  const [activeDossier, setActiveDossier] = useState<DetectiveCaseEntry | null>(null);
+  const [shownDossierRound, setShownDossierRound] = useState<number>(0);
 
   useEffect(() => {
     setWillDraft(view.myLastWill ?? '');
@@ -44,31 +46,46 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
     return () => clearInterval(id);
   }, [phase.endsAt]);
 
-  const nameOf = (id: string) => room.players.find((p) => p.id === id)?.name ?? 'Unknown';
+  // Automatically pop open the Detective Dossier Stamp once per round on MORNING_REVEAL
+  useEffect(() => {
+    if (
+      view.phase === 'MORNING_REVEAL' &&
+      view.detectiveReport &&
+      view.detectiveReport.round !== shownDossierRound
+    ) {
+      setShownDossierRound(view.detectiveReport.round);
+      setActiveDossier(view.detectiveReport);
+    }
+  }, [view.phase, view.detectiveReport, shownDossierRound]);
+
+  const nameOf = (id: string) =>
+    view.players.find((p) => p.id === id)?.name ??
+    room.players.find((p) => p.id === id)?.name ??
+    'Player';
+
   const isHost = Boolean(room.players.find((p) => p.id === myId)?.isHost);
 
-  const formatHeadline = (raw: string | null) => {
-    if (!raw) return null;
-    if (raw === 'PEACEFUL_NIGHT') return 'Dawn breaks — nobody was eliminated last night.';
-    if (raw === 'NO_CONSENSUS') return 'The town could not agree on a vote today.';
-    if (raw.startsWith('ELIMINATED:')) return `${nameOf(raw.split(':')[1])} was eliminated during the night.`;
-    if (raw.startsWith('VOTED_OUT:')) return `${nameOf(raw.split(':')[1])} was voted out by the town.`;
-    return raw;
-  };
+  const isMyNightTurn =
+    view.isAlive &&
+    ((view.phase === 'NIGHT_MAFIA' && view.myRole === 'MAFIA') ||
+      (view.phase === 'NIGHT_DOCTOR' && view.myRole === 'DOCTOR') ||
+      (view.phase === 'NIGHT_DETECTIVE' && view.myRole === 'DETECTIVE'));
 
   const canTarget = (targetId: string, targetAlive: boolean) => {
     if (!view.isAlive || !targetAlive || view.myRole === 'CONDUCTOR') return false;
-    if (view.phase === 'NIGHT_MAFIA' && view.myRole === 'MAFIA') return targetId !== myId;
-    if (view.phase === 'NIGHT_DOCTOR' && view.myRole === 'DOCTOR') return true;
-    if (view.phase === 'NIGHT_DETECTIVE' && view.myRole === 'DETECTIVE') return targetId !== myId;
+    if (isMyNightTurn) {
+      if (view.hasLockedNightAction) return false;
+      if (view.phase === 'NIGHT_DOCTOR') return true;
+      return targetId !== myId;
+    }
     if (view.phase === 'DAY_VOTING') return targetId !== myId;
     return false;
   };
 
-  const selectTarget = (targetId: string) => {
+  const selectTarget = (targetId: string | null) => {
     if (view.phase === 'DAY_VOTING') {
       socket.emit('game:action', { type: 'DAY_VOTE', targetId });
-    } else {
+    } else if (isMyNightTurn && !view.hasLockedNightAction) {
       socket.emit('game:action', { type: 'NIGHT_TARGET', targetId });
     }
   };
@@ -84,7 +101,6 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
 
   return (
     <div style={{ maxWidth: 960, margin: '0 auto', padding: '18px 16px 32px' }}>
-      {/* Top Phase Bar */}
       <GlassCard
         style={{
           padding: '16px 20px',
@@ -121,7 +137,7 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
             <span className="bloomm-pill">Conductor Paced</span>
           )}
 
-          {(isHost || view.myRole === 'CONDUCTOR') && (
+          {(isHost || view.myRole === 'CONDUCTOR') && view.phase !== 'GAME_OVER' && (
             <PillButton onClick={() => socket.emit('game:stop')} style={{ color: '#fb7185' }}>
               Stop Game
             </PillButton>
@@ -139,95 +155,30 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
         </div>
       </GlassCard>
 
-      {/* Animated Moon/Sun Sky Arc & Narrator */}
       <SkyArcBanner phase={view.phase} myRole={view.myRole} />
 
-      {/* Morning / Vote Headline */}
-      <AnimatePresence mode="wait">
-        {view.morningHeadline && (
-          <motion.div
-            key={view.morningHeadline}
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            transition={SPRING_GENTLE}
-            className="bloomm-card"
-            style={{
-              padding: '14px 20px',
-              marginBottom: 14,
-              background: 'var(--accent-soft)',
-              borderColor: 'var(--accent)',
-              fontWeight: 700,
-            }}
-          >
-            {formatHeadline(view.morningHeadline)}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <MafiaAlertsAndLog view={view} onReopenDossier={setActiveDossier} />
 
-      {/* Tombstone Last Will Reveal */}
-      {view.latestTombstone && (
-        <GlassCard
-          style={{
-            padding: '14px 20px',
-            marginBottom: 16,
-            borderColor: 'var(--accent)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 12,
-          }}
-        >
-          <FileText size={20} color="var(--accent)" />
-          <div>
-            <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent)' }}>
-              LAST WILL OF {nameOf(view.latestTombstone.playerId).toUpperCase()}
-            </div>
-            <div style={{ fontStyle: 'italic', marginTop: 2 }}>“{view.latestTombstone.will}”</div>
-          </div>
-        </GlassCard>
-      )}
-
-      {/* Detective Investigation Report */}
-      {view.detectiveReport && (
-        <GlassCard
-          style={{
-            padding: '14px 20px',
-            marginBottom: 16,
-            borderColor: view.detectiveReport.isMafia ? '#fb7185' : '#4ade80',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-          }}
-        >
-          <Search size={18} color="#38bdf8" />
-          <span>
-            Investigation Result: <strong>{nameOf(view.detectiveReport.targetId)}</strong> is{' '}
-            <strong style={{ color: view.detectiveReport.isMafia ? '#fb7185' : '#4ade80' }}>
-              {view.detectiveReport.isMafia ? 'MAFIA' : 'NOT MAFIA'}
-            </strong>
-          </span>
-        </GlassCard>
-      )}
-
-      {/* Human Conductor Controls */}
       {view.myRole === 'CONDUCTOR' && <ConductorConsole activeChannel={view.conductorChannel} />}
 
-      {/* Winner Banner */}
+      {/* Winner Banner: Every Player Can Independently Return to Lobby */}
       {view.phase === 'GAME_OVER' && view.winner && (
         <GlassCard
           style={{
-            padding: 26,
-            marginBottom: 18,
+            padding: 24,
+            marginBottom: 16,
             textAlign: 'center',
             borderColor: 'var(--accent)',
           }}
         >
-          <Trophy size={36} color="var(--accent)" style={{ margin: '0 auto 8px' }} />
-          <h2 style={{ fontSize: '1.7rem' }}>{view.winner} WINS!</h2>
-          <p style={{ color: 'var(--text-muted)', marginTop: 4 }}>All secret roles have been revealed below.</p>
+          <Trophy size={34} color="var(--accent)" style={{ margin: '0 auto 8px' }} />
+          <h2 style={{ fontSize: '1.65rem' }}>{view.winner} WINS!</h2>
+          <p style={{ color: 'var(--text-muted)', marginTop: 4, fontSize: '0.84rem' }}>
+            All roles & secret role chats are now unlocked! Return to lobby when you’re ready for the next round.
+          </p>
           <PillButton
             variant="primary"
-            onClick={() => socket.emit('game:resetToLobby')}
+            onClick={() => socket.emit('room:returnToLobby')}
             style={{ marginTop: 14 }}
           >
             Back to Lobby
@@ -235,12 +186,38 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
         </GlassCard>
       )}
 
-      {/* Secret Role Card */}
       <div style={{ marginBottom: 16 }}>
         <RoleRevealCard role={view.myRole} />
       </div>
 
-      {/* Secret Last Will Editor (Alive Players) */}
+      {/* Night Action Lock / Skip Chance Bar */}
+      {isMyNightTurn && (
+        <GlassCard
+          style={{
+            padding: '12px 16px',
+            marginBottom: 14,
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 8,
+          }}
+        >
+          <span style={{ fontSize: '0.82rem', fontWeight: 800 }}>
+            {view.hasLockedNightAction
+              ? view.selectedTargetId
+                ? `🔒 Locked in: ${nameOf(view.selectedTargetId)}`
+                : '🔒 Locked in: Skipped tonight’s action'
+              : 'Choose 1 player below (locks immediately) or skip your chance:'}
+          </span>
+          {!view.hasLockedNightAction && (
+            <PillButton onClick={() => selectTarget(null)} style={{ fontSize: '0.76rem' }}>
+              <SkipForward size={14} /> Skip Chance
+            </PillButton>
+          )}
+        </GlassCard>
+      )}
+
       {view.isAlive && view.myRole !== 'CONDUCTOR' && view.phase !== 'GAME_OVER' && (
         <form
           onSubmit={saveWill}
@@ -254,16 +231,7 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
             flexWrap: 'wrap',
           }}
         >
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: '0.8rem',
-              fontWeight: 800,
-              color: 'var(--text-muted)',
-            }}
-          >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-muted)' }}>
             <FileText size={15} /> Last Will:
           </span>
           <input
@@ -280,7 +248,6 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
         </form>
       )}
 
-      {/* Skip Debate Majority Button */}
       {view.phase === 'DAY_DEBATE' && view.isAlive && view.myRole !== 'CONDUCTOR' && (
         <div style={{ marginBottom: 14, display: 'flex', justifyContent: 'flex-end' }}>
           <PillButton
@@ -296,19 +263,17 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
         </div>
       )}
 
-      {/* Skip Vote Button during Day Voting */}
       {view.phase === 'DAY_VOTING' && view.isAlive && view.myRole !== 'CONDUCTOR' && (
         <div style={{ marginBottom: 14, display: 'flex', justifyContent: 'flex-end' }}>
           <PillButton
             variant={view.hasVotedToday && view.selectedTargetId === null ? 'primary' : 'pill'}
-            onClick={() => socket.emit('game:action', { type: 'DAY_VOTE', targetId: null })}
+            onClick={() => selectTarget(null)}
           >
             Skip Vote (Abstain)
           </PillButton>
         </div>
       )}
 
-      {/* Staggered Player Action Grid */}
       <MafiaPlayerGrid
         players={view.players}
         phase={view.phase}
@@ -316,8 +281,10 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
         selectedTargetId={view.selectedTargetId}
         nameOf={nameOf}
         canTarget={canTarget}
-        onSelectTarget={selectTarget}
+        onSelectTarget={(id) => selectTarget(id)}
       />
+
+      <DetectiveDossierModal report={activeDossier} onClose={() => setActiveDossier(null)} />
     </div>
   );
 }

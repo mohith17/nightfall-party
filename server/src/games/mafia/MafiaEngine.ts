@@ -30,8 +30,46 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
   readonly maxPlayers = 15;
 
   syncProtectedHost(state: unknown, hostId: string | null): void {
+    if (state && typeof state === 'object') {
+      (state as ExtendedMafiaState)._protectedHostId = hostId;
+    }
+  }
+
+  syncPlayerNames(state: unknown, names: Record<string, string>): void {
     if (!state || typeof state !== 'object') return;
-    (state as ExtendedMafiaState)._protectedHostId = hostId;
+    const mafiaState = state as InternalMafiaState;
+    for (const [id, name] of Object.entries(names)) {
+      if (mafiaState.participants[id] && name) {
+        mafiaState.participants[id].name = name;
+      }
+    }
+  }
+
+  onPlayerLeave(state: unknown, playerId: string): void {
+    if (!state || typeof state !== 'object') return;
+    const mafiaState = state as InternalMafiaState;
+    const leaver = mafiaState.participants[playerId];
+    if (!leaver || leaver.leftGame) return;
+
+    leaver.leftGame = true;
+    if (leaver.isAlive) {
+      leaver.isAlive = false;
+      mafiaState.morningHeadline = `LEFT_GAME:${leaver.id}:${leaver.name}:${leaver.role}`;
+    }
+
+    const winner = evaluateWinner(mafiaState);
+    if (winner) {
+      mafiaState.winner = winner;
+      mafiaState.phase = 'GAME_OVER';
+      mafiaState.phaseEndsAt = null;
+    } else {
+      this.updateNightProgress(mafiaState);
+    }
+  }
+
+  hasParticipantLeft(state: unknown, playerId: string): boolean {
+    if (!state || typeof state !== 'object') return false;
+    return Boolean((state as InternalMafiaState).participants[playerId]?.leftGame);
   }
 
   applyChaosMutator(state: unknown, mutator: ChaosMutatorId): void {
@@ -62,9 +100,11 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
       conductorId,
       participants: dealMafiaRoles(playerIds, settings),
       mafiaVotes: {},
-      doctorTarget: null,
-      detectiveTarget: null,
+      doctorTargets: {},
+      detectiveTargets: {},
       detectiveReports: {},
+      detectiveHistory: {},
+      nightStatusAlert: null,
       dayVotes: {},
       debateSkips: {},
       lastWills: {},
@@ -98,51 +138,78 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
       return state;
     }
 
+    // Single locked decision per night role (player can pick a target OR skip once, no changing)
     if (action.type === 'NIGHT_TARGET') {
       if (state.phase === 'NIGHT_MAFIA' && actor.role === 'MAFIA') {
+        if (playerId in state.mafiaVotes) return state;
         state.mafiaVotes[playerId] = action.targetId;
+        this.updateNightProgress(state);
       } else if (state.phase === 'NIGHT_DOCTOR' && actor.role === 'DOCTOR') {
-        state.doctorTarget = action.targetId;
+        if (playerId in state.doctorTargets) return state;
+        state.doctorTargets[playerId] = action.targetId;
+        this.updateNightProgress(state, action.targetId === playerId);
       } else if (state.phase === 'NIGHT_DETECTIVE' && actor.role === 'DETECTIVE') {
-        state.detectiveTarget = action.targetId;
+        if (playerId in state.detectiveTargets) return state;
+        state.detectiveTargets[playerId] = action.targetId;
+        this.updateNightProgress(state);
       }
+      return state;
     }
 
     if (action.type === 'DAY_VOTE' && state.phase === 'DAY_VOTING') {
       state.dayVotes[playerId] = action.targetId;
-    }
-
-    if (action.type === 'SKIP_DEBATE' && state.phase === 'DAY_DEBATE') {
+    } else if (action.type === 'SKIP_DEBATE' && state.phase === 'DAY_DEBATE') {
       state.debateSkips[playerId] = true;
     }
 
-    this.checkFastForward(state);
+    const alive = Object.values(state.participants).filter((p) => p.isAlive);
+    if (!state.conductorId && state.phaseEndsAt) {
+      const fastDay =
+        (state.phase === 'DAY_DEBATE' &&
+          alive.filter((p) => state.debateSkips[p.id]).length > alive.length / 2) ||
+        (state.phase === 'DAY_VOTING' && alive.every((p) => p.id in state.dayVotes));
+      if (fastDay) state.phaseEndsAt = Math.min(state.phaseEndsAt, Date.now() + 1_500);
+    }
     return state;
   }
 
-  private checkFastForward(state: InternalMafiaState): void {
-    if (state.conductorId || !state.phaseEndsAt) return;
+  private updateNightProgress(state: InternalMafiaState, justSelfHealed = false): void {
     const alive = Object.values(state.participants).filter((p) => p.isAlive);
-    let everyoneReady = false;
 
     if (state.phase === 'NIGHT_MAFIA') {
-      const aliveMafia = alive.filter((p) => p.role === 'MAFIA');
-      everyoneReady = aliveMafia.length > 0 && aliveMafia.every((m) => Boolean(state.mafiaVotes[m.id]));
+      const mafia = alive.filter((p) => p.role === 'MAFIA');
+      const locked = mafia.filter((m) => m.id in state.mafiaVotes).length;
+      if (mafia.length > 0 && locked >= mafia.length) {
+        state.nightStatusAlert = '🔪 All Mafia locked in their decision! Advancing in 2s...';
+        if (!state.conductorId && state.phaseEndsAt) {
+          state.phaseEndsAt = Math.min(state.phaseEndsAt, Date.now() + 2_000);
+        }
+      } else if (locked > 0) {
+        state.nightStatusAlert = `🔪 ${locked}/${mafia.length} Mafia locked in — waiting for teammates...`;
+      }
     } else if (state.phase === 'NIGHT_DOCTOR') {
-      const hasDoctor = alive.some((p) => p.role === 'DOCTOR');
-      everyoneReady = hasDoctor && state.doctorTarget !== null;
+      const docs = alive.filter((p) => p.role === 'DOCTOR');
+      const locked = docs.filter((d) => d.id in state.doctorTargets).length;
+      const prefix = justSelfHealed ? '🩺 A Doctor saved themselves! ' : '🩺 A Doctor locked in a save! ';
+      if (docs.length > 0 && locked >= docs.length) {
+        state.nightStatusAlert = `${prefix}All Doctors chose — advancing in 2s...`;
+        if (!state.conductorId && state.phaseEndsAt) {
+          state.phaseEndsAt = Math.min(state.phaseEndsAt, Date.now() + 2_000);
+        }
+      } else if (locked > 0) {
+        state.nightStatusAlert = `${prefix}Waiting for the next Doctor (${locked}/${docs.length})...`;
+      }
     } else if (state.phase === 'NIGHT_DETECTIVE') {
-      const hasDetective = alive.some((p) => p.role === 'DETECTIVE');
-      everyoneReady = hasDetective && state.detectiveTarget !== null;
-    } else if (state.phase === 'DAY_DEBATE') {
-      const skipCount = alive.filter((p) => state.debateSkips[p.id]).length;
-      everyoneReady = skipCount > alive.length / 2;
-    } else if (state.phase === 'DAY_VOTING') {
-      everyoneReady = alive.length > 0 && alive.every((p) => p.id in state.dayVotes);
-    }
-
-    if (everyoneReady) {
-      state.phaseEndsAt = Math.min(state.phaseEndsAt, Date.now() + 1_200);
+      const dets = alive.filter((p) => p.role === 'DETECTIVE');
+      const locked = dets.filter((d) => d.id in state.detectiveTargets).length;
+      if (dets.length > 0 && locked >= dets.length) {
+        state.nightStatusAlert = '🔍 All Detectives locked in their leads! Advancing in 2s...';
+        if (!state.conductorId && state.phaseEndsAt) {
+          state.phaseEndsAt = Math.min(state.phaseEndsAt, Date.now() + 2_000);
+        }
+      } else if (locked > 0) {
+        state.nightStatusAlert = `🔍 ${locked}/${dets.length} Detectives locked in — waiting for the next Detective...`;
+      }
     }
   }
 
@@ -160,9 +227,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
 
     const protectedId = ext._protectedHostId ?? null;
     const canUseShield = Boolean(
-      protectedId &&
-        !ext._mohhShieldUsed &&
-        state.participants[protectedId]?.isAlive
+      protectedId && !ext._mohhShieldUsed && state.participants[protectedId]?.isAlive
     );
 
     if (state.phase === 'NIGHT_DETECTIVE') {
@@ -172,64 +237,40 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
         ext._mohhShieldUsed = true;
         delete state.revealedWills[protectedId];
         state.latestTombstone = null;
-        state.morningHeadline = 'A mysterious aura blocked a fatal strike last night—everyone survived!';
+        state.morningHeadline = 'DOCTOR_SAVED';
       }
     }
 
     if (state.phase === 'DAY_VOTING') {
-      const wasAlive = new Set(
-        Object.values(state.participants)
-          .filter((p) => p.isAlive)
-          .map((p) => p.id)
-      );
+      const wasAlive = new Set(Object.values(state.participants).filter((p) => p.isAlive).map((p) => p.id));
       const snapshotVotes = { ...state.dayVotes };
-
       resolveDayVotePhase(state);
 
-      // Restore mohh host shield if voted out
       if (canUseShield && protectedId && !state.participants[protectedId]?.isAlive) {
         state.participants[protectedId].isAlive = true;
         ext._mohhShieldUsed = true;
         delete state.revealedWills[protectedId];
         state.latestTombstone = null;
-        state.morningHeadline = 'Plot armor activated! The execution failed—nobody was voted out!';
+        state.morningHeadline = 'NO_CONSENSUS';
       }
 
-      const newlyEliminated = Object.values(state.participants).filter(
-        (p) => wasAlive.has(p.id) && !p.isAlive
-      );
-
-      // 1. Secret Jester Win Check
-      if (ext._chaosMutator === 'JESTER') {
-        const votedOutJester = newlyEliminated.find(
-          (p) => (p.role as unknown as string) === 'JESTER'
-        );
-        if (votedOutJester) {
-          state.winner = 'JESTER' as unknown as InternalMafiaState['winner'];
-          state.morningHeadline = '🃏 THE JESTER FOOLED YOU ALL! Jester wins instantly!';
-          state.phase = 'GAME_OVER';
-          state.phaseEndsAt = null;
-          return state;
-        }
+      const eliminated = Object.values(state.participants).filter((p) => wasAlive.has(p.id) && !p.isAlive);
+      if (ext._chaosMutator === 'JESTER' && eliminated.some((p) => (p.role as string) === 'JESTER')) {
+        state.winner = 'JESTER' as unknown as InternalMafiaState['winner'];
+        state.morningHeadline = '🃏 THE JESTER FOOLED YOU ALL! Jester wins instantly!';
+        state.phase = 'GAME_OVER';
+        state.phaseEndsAt = null;
+        return state;
       }
 
-      // 2. Karma Trap Check (Eliminating an innocent Civilian punishes their #1 accuser)
       if (ext._chaosMutator === 'KARMA_TRAP') {
-        const innocentVictim = newlyEliminated.find((p) => p.role === 'CIVILIAN');
-        if (innocentVictim) {
-          const firstAccuserEntry = Object.entries(snapshotVotes).find(
-            ([voterId, targetId]) =>
-              targetId === innocentVictim.id && state.participants[voterId]?.isAlive
-          );
-          if (firstAccuserEntry) {
-            const [accuserId] = firstAccuserEntry;
-            state.participants[accuserId].isAlive = false;
-            if (state.lastWills[accuserId]) {
-              state.revealedWills[accuserId] = state.lastWills[accuserId];
-            }
-            state.morningHeadline =
-              '💣 KARMA TRAP! Town voted out an innocent Civilian—and their #1 accuser was eliminated too!';
-          }
+        const victim = eliminated.find((p) => p.role === 'CIVILIAN');
+        const accuser = victim
+          ? Object.entries(snapshotVotes).find(([v, t]) => t === victim.id && state.participants[v]?.isAlive)?.[0]
+          : undefined;
+        if (accuser) {
+          state.participants[accuser].isAlive = false;
+          state.morningHeadline = `💣 KARMA TRAP! Innocent Civilian voted out — ${state.participants[accuser].name} (${state.participants[accuser].role}) fell with them!`;
         }
       }
     }
@@ -246,6 +287,15 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
     const nextPhase = nextIdx === 0 ? 'NIGHT_MAFIA' : order[nextIdx];
     if (nextPhase === 'NIGHT_MAFIA' && state.phase === 'DAY_VOTING') state.round += 1;
     if (nextPhase === 'DAY_DEBATE') state.debateSkips = {};
+
+    state.nightStatusAlert =
+      nextPhase === 'NIGHT_MAFIA'
+        ? '🔪 Mafia is choosing a target...'
+        : nextPhase === 'NIGHT_DOCTOR'
+          ? '🩺 Doctor is choosing who to protect...'
+          : nextPhase === 'NIGHT_DETECTIVE'
+            ? '🔍 Detective is investigating a suspect...'
+            : null;
 
     state.phase = nextPhase;
     state.conductorChannel = nextPhase === 'NIGHT_MAFIA' ? 'MAFIA' : 'ALL';
@@ -274,17 +324,29 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
       if (t) voteCounts[t] = (voteCounts[t] ?? 0) + 1;
     });
 
+    const hasLockedNightAction =
+      state.phase === 'NIGHT_MAFIA'
+        ? viewerId in state.mafiaVotes
+        : state.phase === 'NIGHT_DOCTOR'
+          ? viewerId in state.doctorTargets
+          : state.phase === 'NIGHT_DETECTIVE'
+            ? viewerId in state.detectiveTargets
+            : false;
+
     return {
       phase: state.phase,
       round: state.round,
       myRole: isConductor ? 'CONDUCTOR' : (viewer?.role ?? 'CIVILIAN'),
       isAlive: isConductor ? true : (viewer?.isAlive ?? false),
       players: Object.values(state.participants).map((p) => {
-        const canSeeRole =
-          revealAll || p.id === viewerId || (viewer?.role === 'MAFIA' && p.role === 'MAFIA');
+        const sameSecretTeam =
+          viewer?.role && viewer.role !== 'CIVILIAN' && p.role === viewer.role;
+        const canSeeRole = revealAll || p.id === viewerId || p.leftGame || Boolean(sameSecretTeam);
         return {
           id: p.id,
+          name: p.name,
           isAlive: p.isAlive,
+          leftGame: p.leftGame,
           role: canSeeRole ? p.role : 'UNKNOWN',
           votesReceived: voteCounts[p.id] ?? 0,
           hasVoted: p.id in state.dayVotes,
@@ -294,11 +356,13 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
       selectedTargetId:
         state.phase === 'NIGHT_MAFIA'
           ? (state.mafiaVotes[viewerId] ?? null)
-          : state.phase === 'NIGHT_DOCTOR' && viewer?.role === 'DOCTOR'
-            ? state.doctorTarget
-            : state.phase === 'NIGHT_DETECTIVE' && viewer?.role === 'DETECTIVE'
-              ? state.detectiveTarget
+          : state.phase === 'NIGHT_DOCTOR'
+            ? (state.doctorTargets[viewerId] ?? null)
+            : state.phase === 'NIGHT_DETECTIVE'
+              ? (state.detectiveTargets[viewerId] ?? null)
               : (state.dayVotes[viewerId] ?? null),
+      hasLockedNightAction,
+      nightStatusAlert: state.nightStatusAlert,
       hasVotedToday: viewerId in state.dayVotes,
       debateSkipCount: aliveList.filter((p) => state.debateSkips[p.id]).length,
       aliveCount: aliveList.length,
@@ -306,17 +370,14 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
       myLastWill: state.lastWills[viewerId] ?? '',
       latestTombstone: state.latestTombstone,
       detectiveReport: state.detectiveReports[viewerId] ?? null,
+      detectiveHistory: state.detectiveHistory[viewerId] ?? [],
       morningHeadline: state.morningHeadline,
       winner: state.winner,
       conductorChannel: state.conductorChannel,
     };
   }
 
-  private nextDeadline(
-    phase: MafiaPhase,
-    conductorId: string | null,
-    debateDurationMs: number
-  ): number | null {
+  private nextDeadline(phase: MafiaPhase, conductorId: string | null, debateDurationMs: number): number | null {
     if (conductorId) return null;
     if (phase === 'DAY_DEBATE') return Date.now() + debateDurationMs;
     const duration = SYSTEM_PHASE_MS[phase];

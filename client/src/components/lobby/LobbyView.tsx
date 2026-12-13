@@ -1,4 +1,4 @@
-import { Bot, Crown, Play, UserCheck, Zap } from 'lucide-react';
+import { Bot, Clock, Crown, Play, UserCheck, Users, Zap } from 'lucide-react';
 import { ChaosMutatorId, RoomState } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
 import { GlassCard } from '../../ui/primitives/GlassCard';
@@ -36,6 +36,9 @@ export function LobbyView({
   const amIHost = Boolean(me?.isHost);
   const isMafia = room.gameId === 'mafia';
 
+  const pendingReturn = room.players.filter((p) => p.isConnected && p.readyInLobby === false);
+  const canStart = pendingReturn.length === 0;
+
   const startLabel =
     room.gameId === 'undercover'
       ? 'Start Undercover'
@@ -53,6 +56,35 @@ export function LobbyView({
         myName={me?.name ?? ''}
         onExitRoom={onExitRoom}
       />
+
+      {pendingReturn.length > 0 && (
+        <GlassCard
+          style={{
+            padding: '12px 16px',
+            borderColor: '#f59e0b',
+            background: 'rgba(245, 158, 11, 0.14)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 8,
+          }}
+        >
+          <span style={{ fontSize: '0.8rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Clock size={14} color="#d97706" />
+            Waiting for {pendingReturn.map((p) => p.name).join(', ')} to return from post-game...
+          </span>
+
+          {amIHost && (
+            <PillButton
+              onClick={() => socket.emit('room:bringAllToLobby')}
+              style={{ padding: '5px 11px', fontSize: '0.74rem', fontWeight: 800, borderColor: '#d97706' }}
+            >
+              <Users size={13} /> Bring All
+            </PillButton>
+          )}
+        </GlassCard>
+      )}
 
       <GlassCard
         style={{
@@ -117,14 +149,15 @@ export function LobbyView({
           {amIHost ? (
             <PillButton
               variant="primary"
+              disabled={!canStart}
               onClick={() => socket.emit('game:start')}
-              style={{ padding: '8px 16px', fontSize: '0.82rem' }}
+              style={{ padding: '8px 16px', fontSize: '0.82rem', opacity: canStart ? 1 : 0.5 }}
             >
               <Play size={14} /> {startLabel}
             </PillButton>
           ) : (
             <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)' }}>
-              Waiting for host...
+              {canStart ? 'Waiting for host...' : 'Waiting for players to return...'}
             </span>
           )}
         </div>

@@ -1,4 +1,5 @@
 import {
+  ChatChannel,
   ChatMessage,
   ConductorMode,
   MafiaSettings,
@@ -49,6 +50,8 @@ export interface ClientToServerEvents {
   'room:kick': (targetId: string) => void;
   'room:transferHost': (targetId: string) => void;
   'room:switchGame': (gameId: string) => void;
+  'room:returnToLobby': () => void;
+  'room:bringAllToLobby': () => void;
   'room:setChaosMutator': (mutator: ChaosMutatorId) => void;
   'room:updateSettings': (payload: {
     conductorMode?: ConductorMode;
@@ -61,7 +64,9 @@ export interface ClientToServerEvents {
   'game:resetToLobby': () => void;
   'game:action': (action: unknown) => void;
   'conductor:advancePhase': () => void;
-  'chat:send': (text: string) => void;
+  'chat:send': (payload: string | { text: string; channel?: ChatChannel }) => void;
+  'chat:edit': (payload: { messageId: string; text: string }) => void;
+  'chat:delete': (messageId: string) => void;
   'poll:createKick': (targetId: string) => void;
   'poll:createCustom': (payload: { question: string; options: string[] }) => void;
   'poll:vote': (optionIndex: number) => void;

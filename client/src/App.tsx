@@ -31,11 +31,8 @@ export function App() {
   const [lastSeenChatCount, setLastSeenChatCount] = useState(0);
 
   useEffect(() => {
-    if (!payload) {
-      setExitedRoomCode(null);
-    } else if (exitedRoomCode && payload.room.code !== exitedRoomCode) {
-      setExitedRoomCode(null);
-    }
+    if (!payload) setExitedRoomCode(null);
+    else if (exitedRoomCode && payload.room.code !== exitedRoomCode) setExitedRoomCode(null);
   }, [payload, exitedRoomCode]);
 
   useEffect(() => {
@@ -50,8 +47,7 @@ export function App() {
     };
   }, [myId]);
 
-  const activePayload =
-    payload && payload.room.code !== exitedRoomCode ? payload : null;
+  const activePayload = payload && payload.room.code !== exitedRoomCode ? payload : null;
 
   const activeTheme = activePayload?.room.theme ?? 'pastel-cream';
   useEffect(() => {
@@ -60,8 +56,11 @@ export function App() {
 
   const inRoom = Boolean(activePayload?.room);
   const me = activePayload?.room.players.find((p) => p.id === myId);
-  const isInWaitingLounge = Boolean(
-    activePayload?.room.status === 'IN_GAME' && me?.inWaitingLounge
+  const isInWaitingLounge = Boolean(activePayload?.room.status === 'IN_GAME' && me?.inWaitingLounge);
+  const showLobbyView = Boolean(
+    activePayload &&
+      (activePayload.room.status === 'LOBBY' ||
+        (activePayload.room.status === 'IN_GAME' && me?.readyInLobby === true))
   );
 
   const chatCount = activePayload?.chat.length ?? 0;
@@ -70,22 +69,20 @@ export function App() {
   }, [chatOpen, chatCount]);
 
   const unreadChatCount = chatOpen ? 0 : Math.max(0, chatCount - lastSeenChatCount);
-
   const phaseName = activePayload?.phase?.phaseName ?? 'LOBBY';
-  const isNightPhase = Boolean(
-    activePayload?.room.status === 'IN_GAME' && phaseName.startsWith('NIGHT_')
-  );
+  const isNightPhase = Boolean(!showLobbyView && phaseName.startsWith('NIGHT_'));
 
   const myPermissions = activePayload?.phase?.voiceMatrix[myId];
   const isDeafenedByPhase = Boolean(
     isInWaitingLounge ||
-      (activePayload?.room.status === 'IN_GAME' &&
+      (!showLobbyView &&
+        activePayload?.room.status === 'IN_GAME' &&
         myPermissions &&
         myPermissions.canSpeakTo.length === 0)
   );
 
   const allowedSpeakerIds = activePayload
-    ? activePayload.room.status === 'IN_GAME' && myPermissions
+    ? !showLobbyView && activePayload.room.status === 'IN_GAME' && myPermissions
       ? myPermissions.canHearFrom
       : activePayload.room.players.map((p) => p.id)
     : [];
@@ -99,17 +96,9 @@ export function App() {
     isNightPhase
   );
 
-  useSystemAudioCue(
-    activePayload?.phase?.audioCue,
-    activePayload?.room.conductorMode === 'SYSTEM'
-  );
+  useSystemAudioCue(activePayload?.phase?.audioCue, activePayload?.room.conductorMode === 'SYSTEM');
 
-  const partyState = activePayload?.party ?? {
-    susVotes: {},
-    ghostOmenVotes: {},
-    ghostHauntUsed: false,
-  };
-
+  const partyState = activePayload?.party ?? { susVotes: {}, ghostOmenVotes: {}, ghostHauntUsed: false };
   const chaosState = activePayload?.chaos ?? {
     activeMutator: 'NONE' as const,
     spotlightPlayerId: null,
@@ -119,7 +108,7 @@ export function App() {
 
   let hotSeatPlayerId: string | null = null;
   let maxSus = 0;
-  if (activePayload && phaseName.startsWith('DAY')) {
+  if (activePayload && !showLobbyView && phaseName.startsWith('DAY')) {
     for (const p of activePayload.room.players) {
       const count = partyState.susVotes[p.id]?.length ?? 0;
       if (count > maxSus) {
@@ -182,7 +171,7 @@ export function App() {
               myId={myId}
               onExitRoom={handleExitRoom}
             />
-          ) : activePayload.room.status === 'IN_GAME' && activePayload.phase ? (
+          ) : !showLobbyView && activePayload.phase ? (
             activePayload.room.gameId === 'undercover' ? (
               <UndercoverBoard
                 room={activePayload.room}
@@ -227,7 +216,7 @@ export function App() {
             gameId={activePayload.room.gameId}
             players={activePayload.room.players}
             myId={myId}
-            isInGame={activePayload.room.status === 'IN_GAME' && !isInWaitingLounge}
+            isInGame={!showLobbyView && !isInWaitingLounge}
             phaseName={phaseName}
             myRole={gameViewObj.myRole ?? 'CIVILIAN'}
             isAlive={gameViewObj.isAlive ?? true}
@@ -242,7 +231,7 @@ export function App() {
 
           <VoiceDock
             roomCode={activePayload.room.code}
-            isLobby={activePayload.room.status === 'LOBBY'}
+            isLobby={showLobbyView}
             players={activePayload.room.players}
             myId={myId}
             connectedVoiceIds={voice.connectedVoiceIds}
@@ -250,9 +239,11 @@ export function App() {
             phaseLabel={
               isInWaitingLounge
                 ? 'WAITING LOUNGE'
-                : activePayload.phase
-                  ? activePayload.phase.phaseName.replaceAll('_', ' ')
-                  : 'LOBBY VOICE'
+                : showLobbyView
+                  ? 'LOBBY VOICE'
+                  : activePayload.phase
+                    ? activePayload.phase.phaseName.replaceAll('_', ' ')
+                    : 'LOBBY VOICE'
             }
             isDeafenedByPhase={isDeafenedByPhase}
             isNightPhase={isNightPhase}
@@ -318,6 +309,9 @@ export function App() {
           <ChatAndPollDrawer
             players={activePayload.room.players}
             myId={myId}
+            myRole={gameViewObj.myRole}
+            isAlive={gameViewObj.isAlive}
+            phaseName={showLobbyView ? 'LOBBY' : phaseName}
             chat={activePayload.chat}
             poll={activePayload.poll}
             isOpen={chatOpen}

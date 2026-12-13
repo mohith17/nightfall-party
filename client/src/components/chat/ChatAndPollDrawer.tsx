@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { BarChart2, Crown, Send, UserX, X } from 'lucide-react';
-import { ChatMessage, Player, RoomPoll } from '@nightfall/shared';
+import { BarChart2, Check, Crown, Pencil, Send, Trash2, UserX, X } from 'lucide-react';
+import { ChatChannel, ChatMessage, Player, RoomPoll } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
 
 interface ChatAndPollDrawerProps {
   players: Player[];
   myId: string;
+  myRole?: string;
+  isAlive?: boolean;
+  phaseName?: string;
   chat: ChatMessage[];
   poll: RoomPoll | null;
   isOpen: boolean;
@@ -16,12 +19,18 @@ interface ChatAndPollDrawerProps {
 export function ChatAndPollDrawer({
   players,
   myId,
+  myRole,
+  isAlive = true,
+  phaseName = 'LOBBY',
   chat,
   poll,
   isOpen,
   onClose,
 }: ChatAndPollDrawerProps) {
   const [text, setText] = useState('');
+  const [targetChannel, setTargetChannel] = useState<ChatChannel>('PUBLIC');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState('');
   const [showPollCreator, setShowPollCreator] = useState(false);
   const [question, setQuestion] = useState('');
   const [opt1, setOpt1] = useState('Yes');
@@ -31,6 +40,26 @@ export function ChatAndPollDrawer({
   const amIHost = players.some((p) => p.id === myId && p.isHost);
   const otherPlayers = players.filter((p) => p.id !== myId);
 
+  const secretChannel: ChatChannel | null =
+    phaseName === 'LOBBY' || phaseName === 'GAME_OVER'
+      ? null
+      : !isAlive
+        ? 'GHOST'
+        : myRole === 'MAFIA'
+          ? 'MAFIA'
+          : myRole === 'DOCTOR'
+            ? 'DOCTOR'
+            : myRole === 'DETECTIVE'
+              ? 'DETECTIVE'
+              : null;
+
+  const isNight = phaseName.startsWith('NIGHT_');
+
+  useEffect(() => {
+    if (isNight && secretChannel) setTargetChannel(secretChannel);
+    else if (!secretChannel) setTargetChannel('PUBLIC');
+  }, [isNight, secretChannel]);
+
   useEffect(() => {
     if (!isOpen || showPollCreator) return;
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -39,8 +68,16 @@ export function ChatAndPollDrawer({
   const sendChat = (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim()) return;
-    socket.emit('chat:send', text);
+    const channel = isNight && secretChannel ? secretChannel : targetChannel;
+    socket.emit('chat:send', { text, channel });
     setText('');
+  };
+
+  const saveEdit = (messageId: string) => {
+    if (!editDraft.trim()) return;
+    socket.emit('chat:edit', { messageId, text: editDraft });
+    setEditingId(null);
+    setEditDraft('');
   };
 
   const createCustomPoll = (e: React.FormEvent) => {
@@ -68,18 +105,16 @@ export function ChatAndPollDrawer({
             margin: '0 auto',
             padding: 16,
             zIndex: 62,
-            maxHeight: '62vh',
+            maxHeight: '64vh',
             display: 'flex',
             flexDirection: 'column',
             gap: 10,
             overflowX: 'hidden',
-            boxSizing: 'border-box',
             boxShadow: '0 14px 40px rgba(0, 0, 0, 0.18)',
           }}
         >
-          {/* Header */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontWeight: 800, fontSize: '0.9rem' }}>Squad Chat & Controls</span>
+            <span style={{ fontWeight: 800, fontSize: '0.9rem' }}>Squad & Role Chat</span>
             <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
               <button
                 type="button"
@@ -89,18 +124,12 @@ export function ChatAndPollDrawer({
               >
                 <BarChart2 size={13} /> {showPollCreator ? 'Back to Chat' : '+ Poll / Host'}
               </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="bloomm-pill"
-                style={{ padding: '4px 8px' }}
-              >
+              <button type="button" onClick={onClose} className="bloomm-pill" style={{ padding: '4px 8px' }}>
                 <X size={14} />
               </button>
             </div>
           </div>
 
-          {/* Active Poll Card */}
           {poll && (
             <div
               style={{
@@ -126,7 +155,6 @@ export function ChatAndPollDrawer({
                       className="bloomm-pill"
                       style={{
                         width: '100%',
-                        boxSizing: 'border-box',
                         justifyContent: 'space-between',
                         padding: '6px 10px',
                         fontSize: '0.76rem',
@@ -149,54 +177,20 @@ export function ChatAndPollDrawer({
           )}
 
           {showPollCreator ? (
-            <div style={{ display: 'grid', gap: 12, overflowY: 'auto', overflowX: 'hidden' }}>
+            <div style={{ display: 'grid', gap: 12, overflowY: 'auto' }}>
               <form onSubmit={createCustomPoll} style={{ display: 'grid', gap: 8 }}>
                 <input
                   placeholder="Poll question (e.g. Skip vote?)"
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
                   className="bloomm-pill"
-                  style={{
-                    width: '100%',
-                    minWidth: 0,
-                    boxSizing: 'border-box',
-                    padding: '9px 12px',
-                    cursor: 'text',
-                  }}
+                  style={{ width: '100%', padding: '9px 12px', cursor: 'text' }}
                 />
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                  <input
-                    placeholder="Option 1"
-                    value={opt1}
-                    onChange={(e) => setOpt1(e.target.value)}
-                    className="bloomm-pill"
-                    style={{
-                      width: '100%',
-                      minWidth: 0,
-                      boxSizing: 'border-box',
-                      padding: '9px 12px',
-                      cursor: 'text',
-                    }}
-                  />
-                  <input
-                    placeholder="Option 2"
-                    value={opt2}
-                    onChange={(e) => setOpt2(e.target.value)}
-                    className="bloomm-pill"
-                    style={{
-                      width: '100%',
-                      minWidth: 0,
-                      boxSizing: 'border-box',
-                      padding: '9px 12px',
-                      cursor: 'text',
-                    }}
-                  />
+                  <input value={opt1} onChange={(e) => setOpt1(e.target.value)} className="bloomm-pill" style={{ width: '100%', padding: '9px 12px', cursor: 'text' }} />
+                  <input value={opt2} onChange={(e) => setOpt2(e.target.value)} className="bloomm-pill" style={{ width: '100%', padding: '9px 12px', cursor: 'text' }} />
                 </div>
-                <button
-                  type="submit"
-                  className="bloomm-btn-primary"
-                  style={{ width: '100%', boxSizing: 'border-box', justifyContent: 'center' }}
-                >
+                <button type="submit" className="bloomm-btn-primary" style={{ width: '100%', justifyContent: 'center' }}>
                   Launch Poll
                 </button>
               </form>
@@ -216,12 +210,7 @@ export function ChatAndPollDrawer({
                           setShowPollCreator(false);
                         }}
                         className="bloomm-pill"
-                        style={{
-                          fontSize: '0.74rem',
-                          padding: '5px 10px',
-                          borderColor: 'var(--accent)',
-                          fontWeight: 700,
-                        }}
+                        style={{ fontSize: '0.74rem', padding: '5px 10px', borderColor: 'var(--accent)', fontWeight: 700 }}
                       >
                         <Crown size={12} color="var(--accent)" /> {p.name}
                       </button>
@@ -256,64 +245,152 @@ export function ChatAndPollDrawer({
             </div>
           ) : (
             <>
-              <div
-                style={{
-                  flex: 1,
-                  overflowY: 'auto',
-                  overflowX: 'hidden',
-                  display: 'grid',
-                  gap: 6,
-                  paddingRight: 4,
-                  minHeight: 110,
-                }}
-              >
+              {secretChannel && (
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {!isNight && (
+                    <button
+                      type="button"
+                      onClick={() => setTargetChannel('PUBLIC')}
+                      className="bloomm-pill"
+                      style={{
+                        padding: '4px 10px',
+                        fontSize: '0.72rem',
+                        borderColor: targetChannel === 'PUBLIC' ? 'var(--accent)' : 'var(--border-subtle)',
+                      }}
+                    >
+                      Public Chat
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setTargetChannel(secretChannel)}
+                    className="bloomm-pill"
+                    style={{
+                      padding: '4px 10px',
+                      fontSize: '0.72rem',
+                      borderColor: 'var(--accent)',
+                      color: 'var(--accent)',
+                      fontWeight: 800,
+                    }}
+                  >
+                    🔒 {secretChannel} SECRET CHAT
+                  </button>
+                </div>
+              )}
+
+              <div style={{ flex: 1, overflowY: 'auto', display: 'grid', gap: 6, paddingRight: 4, minHeight: 110 }}>
                 {chat.length === 0 ? (
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'center', marginTop: 24 }}>
                     No messages yet. Drop a clue or bluff!
                   </div>
                 ) : (
-                  chat.map((m) => (
-                    <div
-                      key={m.id}
-                      style={{
-                        fontSize: '0.8rem',
-                        padding: '6px 10px',
-                        borderRadius: 12,
-                        wordBreak: 'break-word',
-                        background:
-                          m.channel === 'MAFIA'
-                            ? 'rgba(225, 29, 72, 0.12)'
-                            : m.channel === 'GHOST'
-                              ? 'rgba(99, 102, 241, 0.12)'
-                              : 'var(--bg-pill)',
-                      }}
-                    >
-                      <span style={{ fontWeight: 800, marginRight: 6 }}>
-                        {m.channel !== 'PUBLIC' ? `[${m.channel}] ` : ''}
-                        {m.senderName}:
-                      </span>
-                      <span>{m.text}</span>
-                    </div>
-                  ))
+                  chat.map((m) => {
+                    const canEdit = m.senderId === myId;
+                    const canDelete = m.senderId === myId || amIHost;
+                    const isEditing = editingId === m.id;
+
+                    return (
+                      <div
+                        key={m.id}
+                        style={{
+                          fontSize: '0.8rem',
+                          padding: '7px 10px',
+                          borderRadius: 12,
+                          wordBreak: 'break-word',
+                          background:
+                            m.channel === 'MAFIA'
+                              ? 'rgba(225, 29, 72, 0.14)'
+                              : m.channel === 'DOCTOR'
+                                ? 'rgba(16, 185, 129, 0.14)'
+                                : m.channel === 'DETECTIVE'
+                                  ? 'rgba(56, 189, 248, 0.14)'
+                                  : m.channel === 'GHOST'
+                                    ? 'rgba(99, 102, 241, 0.14)'
+                                    : 'var(--bg-pill)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontWeight: 800, fontSize: '0.74rem' }}>
+                            {m.channel !== 'PUBLIC' ? `[${m.channel}] ` : ''}
+                            {m.senderName}
+                            {m.edited ? ' (edited)' : ''}
+                          </span>
+
+                          {(canEdit || canDelete) && !isEditing && (
+                            <span style={{ display: 'inline-flex', gap: 6 }}>
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingId(m.id);
+                                    setEditDraft(m.text);
+                                  }}
+                                  title="Edit message"
+                                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+                                >
+                                  <Pencil size={12} />
+                                </button>
+                              )}
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => socket.emit('chat:delete', m.id)}
+                                  title="Delete message"
+                                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#fb7185' }}
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              )}
+                            </span>
+                          )}
+                        </div>
+
+                        {isEditing ? (
+                          <div style={{ display: 'flex', gap: 5, marginTop: 5 }}>
+                            <input
+                              value={editDraft}
+                              onChange={(e) => setEditDraft(e.target.value)}
+                              className="bloomm-pill"
+                              style={{ flex: 1, padding: '4px 9px', fontSize: '0.76rem', cursor: 'text' }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => saveEdit(m.id)}
+                              className="bloomm-pill"
+                              style={{ padding: '4px 8px', color: '#16a34a' }}
+                            >
+                              <Check size={13} />
+                            </button>
+                          </div>
+                        ) : (
+                          <div style={{ marginTop: 2 }}>{m.text}</div>
+                        )}
+                      </div>
+                    );
+                  })
                 )}
                 <div ref={chatEndRef} />
               </div>
 
               <form onSubmit={sendChat} style={{ display: 'flex', gap: 6 }}>
                 <input
-                  placeholder="Type a message..."
+                  placeholder={
+                    isNight && !secretChannel
+                      ? 'Night silence — only active roles can use secret chat...'
+                      : `Message ${isNight && secretChannel ? secretChannel : targetChannel}...`
+                  }
+                  disabled={isNight && !secretChannel}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   className="bloomm-pill"
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    boxSizing: 'border-box',
-                    padding: '8px 12px',
-                    cursor: 'text',
-                  }}
+                  style={{ flex: 1, minWidth: 0, padding: '8px 12px', cursor: 'text' }}
                 />
-                <button type="submit" className="bloomm-btn-primary" style={{ padding: '8px 12px', flexShrink: 0 }}>
+                <button
+                  type="submit"
+                  disabled={isNight && !secretChannel}
+                  className="bloomm-btn-primary"
+                  style={{ padding: '8px 12px', flexShrink: 0 }}
+                >
                   <Send size={14} />
                 </button>
               </form>
