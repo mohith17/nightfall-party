@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { motion } from 'framer-motion';
+import { useEffect, useState } from 'react';
 import { Feather, Send } from 'lucide-react';
 import { socket } from '../../../socket/socketClient';
 import { ModalShell } from '../../../ui/primitives/ModalShell';
@@ -14,19 +13,28 @@ export function LastWillModal({ open, secondsLeft }: LastWillModalProps) {
   const [text, setText] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
+  useEffect(() => {
+    if (open) {
+      setText('');
+      setSubmitted(false);
+    }
+  }, [open]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (submitted) return;
     setSubmitted(true);
     socket.emit('game:action', { type: 'SUBMIT_LAST_WILL', text });
-    setText('');
   };
+
+  const remaining = Math.min(10, Math.max(0, secondsLeft ?? 10));
+  const barPercent = (remaining / 10) * 100;
 
   return (
     <ModalShell open={open} onClose={() => {}} maxWidth={440} zIndex={96}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '0.78rem', fontWeight: 900, color: '#fb7185' }}>
-          <Feather size={16} /> FINAL WORDS · {secondsLeft ?? 5}S
+          <Feather size={16} /> FINAL WORDS · {remaining}S
         </div>
       </div>
 
@@ -46,16 +54,18 @@ export function LastWillModal({ open, secondsLeft }: LastWillModalProps) {
           style={{ flex: 1, minWidth: 0, padding: '10px 14px', cursor: 'text' }}
         />
         <PillButton variant="primary" type="submit" disabled={submitted}>
-          <Send size={14} /> {submitted ? 'Sent' : 'Post'}
+          <Send size={14} /> {submitted ? 'Sealed ✓' : 'Post'}
         </PillButton>
       </form>
 
       <div style={{ height: 4, borderRadius: 999, background: 'var(--bg-pill)', overflow: 'hidden' }}>
-        <motion.div
-          initial={{ width: '100%' }}
-          animate={{ width: '0%' }}
-          transition={{ duration: 5, ease: 'linear' }}
-          style={{ height: '100%', background: '#fb7185' }}
+        <div
+          style={{
+            width: `${barPercent}%`,
+            height: '100%',
+            background: '#fb7185',
+            transition: 'width 250ms linear',
+          }}
         />
       </div>
     </ModalShell>

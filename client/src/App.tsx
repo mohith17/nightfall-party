@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Player } from '@nightfall/shared';
 import { socket } from './socket/socketClient';
 import { useRoomSync } from './socket/useRoomSync';
@@ -8,16 +8,25 @@ import { applyDocumentTheme } from './ui/theme/themeRegistry';
 import { HomePage } from './pages/HomePage';
 import { LobbyView } from './components/lobby/LobbyView';
 import { WaitingLoungeView } from './components/lobby/WaitingLoungeView';
-import { MafiaBoard } from './components/games/mafia/MafiaBoard';
-import { UndercoverBoard } from './components/games/undercover/UndercoverBoard';
-import { AvalonBoard } from './components/games/avalon/AvalonBoard';
-import { VibeDialBoard } from './components/games/wavelength/VibeDialBoard';
 import { VoiceDock } from './components/voice/VoiceDock';
 import { FaceOffCamStrip } from './components/voice/FaceOffCamStrip';
 import { AudioKitModal } from './components/voice/AudioKitModal';
 import { VoiceHealthModal } from './components/voice/VoiceHealthModal';
 import { ChatAndPollDrawer } from './components/chat/ChatAndPollDrawer';
 import { PartyOverlay } from './components/party/PartyOverlay';
+
+const MafiaBoard = lazy(() =>
+  import('./components/games/mafia/MafiaBoard').then((m) => ({ default: m.MafiaBoard }))
+);
+const UndercoverBoard = lazy(() =>
+  import('./components/games/undercover/UndercoverBoard').then((m) => ({ default: m.UndercoverBoard }))
+);
+const AvalonBoard = lazy(() =>
+  import('./components/games/avalon/AvalonBoard').then((m) => ({ default: m.AvalonBoard }))
+);
+const VibeDialBoard = lazy(() =>
+  import('./components/games/wavelength/VibeDialBoard').then((m) => ({ default: m.VibeDialBoard }))
+);
 
 export function App() {
   const { payload, myId, error } = useRoomSync();
@@ -175,35 +184,43 @@ export function App() {
               onExitRoom={handleExitRoom}
             />
           ) : !showLobbyView && activePayload.phase ? (
-            activePayload.room.gameId === 'undercover' ? (
-              <UndercoverBoard
-                room={activePayload.room}
-                phase={activePayload.phase}
-                gameView={activePayload.gameView}
-                myId={myId}
-              />
-            ) : activePayload.room.gameId === 'avalon' ? (
-              <AvalonBoard
-                room={activePayload.room}
-                phase={activePayload.phase}
-                gameView={activePayload.gameView}
-                myId={myId}
-              />
-            ) : activePayload.room.gameId === 'wavelength' ? (
-              <VibeDialBoard
-                room={activePayload.room}
-                phase={activePayload.phase}
-                gameView={activePayload.gameView}
-                myId={myId}
-              />
-            ) : (
-              <MafiaBoard
-                room={activePayload.room}
-                phase={activePayload.phase}
-                gameView={activePayload.gameView}
-                myId={myId}
-              />
-            )
+            <Suspense
+              fallback={
+                <div style={{ padding: 36, textAlign: 'center', fontWeight: 800, color: 'var(--text-muted)' }}>
+                  Loading Arena...
+                </div>
+              }
+            >
+              {activePayload.room.gameId === 'undercover' ? (
+                <UndercoverBoard
+                  room={activePayload.room}
+                  phase={activePayload.phase}
+                  gameView={activePayload.gameView}
+                  myId={myId}
+                />
+              ) : activePayload.room.gameId === 'avalon' ? (
+                <AvalonBoard
+                  room={activePayload.room}
+                  phase={activePayload.phase}
+                  gameView={activePayload.gameView}
+                  myId={myId}
+                />
+              ) : activePayload.room.gameId === 'wavelength' ? (
+                <VibeDialBoard
+                  room={activePayload.room}
+                  phase={activePayload.phase}
+                  gameView={activePayload.gameView}
+                  myId={myId}
+                />
+              ) : (
+                <MafiaBoard
+                  room={activePayload.room}
+                  phase={activePayload.phase}
+                  gameView={activePayload.gameView}
+                  myId={myId}
+                />
+              )}
+            </Suspense>
           ) : (
             <LobbyView
               room={activePayload.room}

@@ -159,10 +159,13 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
           lastChronicle.willText = clean;
           lastChronicle.willAuthor = victim.name;
         }
+        state.nightStatusAlert = `✍️ ${victim.name} sealed their Last Will — advancing in 3s...`;
+      } else if (victim) {
+        state.nightStatusAlert = `✍️ ${victim.name} left no final words — advancing in 3s...`;
       }
       state.pendingLastWillId = null;
       if (!state.conductorId && state.phaseEndsAt) {
-        state.phaseEndsAt = Math.min(state.phaseEndsAt, Date.now() + 500);
+        state.phaseEndsAt = Math.min(state.phaseEndsAt, Date.now() + 3_000);
       }
       return state;
     }
@@ -281,6 +284,48 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
     }
   }
 
+  private getNightTimeoutNotice(state: InternalMafiaState): NightEventNotice | null {
+    const alive = Object.values(state.participants).filter((p) => p.isAlive);
+    if (state.phase === 'NIGHT_MAFIA') {
+      const mafia = alive.filter((p) => p.role === 'MAFIA');
+      const locked = mafia.filter((m) => m.id in state.mafiaVotes).length;
+      if (mafia.length > 0 && locked < mafia.length) {
+        return this.makeNotice(
+          'MAFIA TIMED OUT',
+          locked === 0
+            ? 'Mafia did not choose anyone tonight — holding fire!'
+            : `Time expired before all Mafia chose (${locked}/${mafia.length})!`,
+          'mafia'
+        );
+      }
+    } else if (state.phase === 'NIGHT_DOCTOR') {
+      const docs = alive.filter((p) => p.role === 'DOCTOR');
+      const locked = docs.filter((d) => d.id in state.doctorTargets).length;
+      if (docs.length > 0 && locked < docs.length) {
+        return this.makeNotice(
+          'DOCTOR TIMED OUT',
+          locked === 0
+            ? 'Doctor did not choose anyone to protect tonight!'
+            : `Time expired before all Doctors chose (${locked}/${docs.length})!`,
+          'doctor'
+        );
+      }
+    } else if (state.phase === 'NIGHT_DETECTIVE') {
+      const dets = alive.filter((p) => p.role === 'DETECTIVE');
+      const locked = dets.filter((d) => d.id in state.detectiveTargets).length;
+      if (dets.length > 0 && locked < dets.length) {
+        return this.makeNotice(
+          'DETECTIVE TIMED OUT',
+          locked === 0
+            ? 'Detective did not investigate anyone tonight!'
+            : `Time expired before all Detectives chose (${locked}/${dets.length})!`,
+          'detective'
+        );
+      }
+    }
+    return null;
+  }
+
   private formatEventSummary(raw: string | null): string {
     if (!raw) return 'Dawn breaks over the town.';
     if (raw === 'DOCTOR_SAVED') return 'Mafia attacked last night, but the Doctor saved their target!';
@@ -305,6 +350,8 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
     );
 
     if (state.phase === 'NIGHT_DETECTIVE') {
+      const detTimeout = this.getNightTimeoutNotice(state);
+      const detTimeoutPrefix = detTimeout ? `🔍 ${detTimeout.message} · ` : '';
       state.latestTombstone = null;
       resolveNightPhase(state);
 
@@ -334,10 +381,10 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
         const victim = state.participants[state.pendingLastWillId];
         state.lastWillReturnPhase = 'MORNING_REVEAL';
         state.phase = 'LAST_WILL';
-        state.nightStatusAlert = `✍️ ${victim.name} was eliminated — 5s to write their Last Will...`;
+        state.nightStatusAlert = `✍️ ${victim.name} was eliminated — 10s to write their Last Will...`;
         state.nightEventNotice = this.makeNotice(
           'FINAL WORDS',
-          `${victim.name} was eliminated and is writing their Last Will (5s)...`,
+          `${detTimeoutPrefix}${victim.name} was eliminated and is writing their Last Will (10s)...`,
           'dawn'
         );
         state.phaseEndsAt = this.nextDeadline('LAST_WILL', state.conductorId, state.debateDurationMs, state.nightDurationMs);
@@ -346,13 +393,16 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
 
       state.phase = 'MORNING_REVEAL';
       state.nightStatusAlert = null;
-      state.nightEventNotice = this.makeNotice('DAWN REPORT', this.formatEventSummary(state.morningHeadline), 'dawn');
+      state.nightEventNotice = this.makeNotice(
+        'DAWN REPORT',
+        `${detTimeoutPrefix}${this.formatEventSummary(state.morningHeadline)}`,
+        'dawn'
+      );
       state.phaseEndsAt = this.nextDeadline('MORNING_REVEAL', state.conductorId, state.debateDurationMs, state.nightDurationMs);
       return state;
     }
 
     if (state.phase === 'DAY_VOTING') {
-      // Clear prior round's Last Will once voting finishes
       state.latestTombstone = null;
       const wasAlive = new Set(Object.values(state.participants).filter((p) => p.isAlive).map((p) => p.id));
       const snapshotVotes = { ...state.dayVotes };
@@ -399,10 +449,10 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
         const victim = state.participants[state.pendingLastWillId];
         state.lastWillReturnPhase = 'NIGHT_MAFIA';
         state.phase = 'LAST_WILL';
-        state.nightStatusAlert = `✍️ ${victim.name} was voted out — 5s to write their Last Will...`;
+        state.nightStatusAlert = `✍️ ${victim.name} was voted out — 10s to write their Last Will...`;
         state.nightEventNotice = this.makeNotice(
           'FINAL WORDS',
-          `${victim.name} was voted out and is writing their Last Will (5s)...`,
+          `${victim.name} was voted out and is writing their Last Will (10s)...`,
           'dawn'
         );
         state.phaseEndsAt = this.nextDeadline('LAST_WILL', state.conductorId, state.debateDurationMs, state.nightDurationMs);
@@ -437,6 +487,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
       return state;
     }
 
+    const timeoutNotice = this.getNightTimeoutNotice(state);
     const linearNext: Record<MafiaPhase, MafiaPhase> = {
       ROLE_REVEAL: 'NIGHT_MAFIA',
       NIGHT_MAFIA: 'NIGHT_DOCTOR',
@@ -461,7 +512,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
             ? '🔍 Detective is investigating a suspect...'
             : null;
 
-    state.nightEventNotice = null;
+    state.nightEventNotice = timeoutNotice;
     state.phase = nextPhase;
     state.conductorChannel = nextPhase === 'NIGHT_MAFIA' ? 'MAFIA' : 'ALL';
     state.phaseEndsAt = this.nextDeadline(
