@@ -56,6 +56,13 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
     if (leaver.isAlive) {
       leaver.isAlive = false;
       mafiaState.morningHeadline = `LEFT_GAME:${leaver.id}:${leaver.name}:${leaver.role}`;
+      mafiaState.chronicleHistory.push({
+        id: `exit-${Date.now()}`,
+        label: `R${mafiaState.round} Exit`,
+        headline: `${leaver.name} left the match — their secret role was ${leaver.role}!`,
+        stampText: `${leaver.role} DEPARTED`,
+        tone: 'danger',
+      });
     }
 
     const winner = evaluateWinner(mafiaState);
@@ -113,11 +120,13 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
       detectiveHistory: {},
       nightStatusAlert: null,
       nightEventNotice: null,
+      pendingLastWillId: null,
+      lastWillReturnPhase: 'MORNING_REVEAL',
       dayVotes: {},
       debateSkips: {},
-      lastWills: {},
       revealedWills: {},
       latestTombstone: null,
+      chronicleHistory: [],
       morningHeadline: null,
       winner: null,
       conductorChannel: 'ALL',
@@ -138,13 +147,28 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
       return state;
     }
 
-    const actor = state.participants[playerId];
-    if (!actor || !actor.isAlive) return state;
-
-    if (action.type === 'SET_LAST_WILL') {
-      state.lastWills[playerId] = action.text.trim().slice(0, 140);
+    if (action.type === 'SUBMIT_LAST_WILL' && state.phase === 'LAST_WILL') {
+      if (playerId !== state.pendingLastWillId) return state;
+      const victim = state.participants[playerId];
+      const clean = action.text.trim().slice(0, 140);
+      if (clean && victim) {
+        state.revealedWills[playerId] = clean;
+        state.latestTombstone = { playerId, playerName: victim.name, will: clean };
+        const lastChronicle = state.chronicleHistory[state.chronicleHistory.length - 1];
+        if (lastChronicle) {
+          lastChronicle.willText = clean;
+          lastChronicle.willAuthor = victim.name;
+        }
+      }
+      state.pendingLastWillId = null;
+      if (!state.conductorId && state.phaseEndsAt) {
+        state.phaseEndsAt = Math.min(state.phaseEndsAt, Date.now() + 500);
+      }
       return state;
     }
+
+    const actor = state.participants[playerId];
+    if (!actor || !actor.isAlive) return state;
 
     if (action.type === 'NIGHT_TARGET') {
       if (state.phase === 'NIGHT_MAFIA' && actor.role === 'MAFIA') {
@@ -257,46 +281,79 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
     }
   }
 
-  private formatDawnPopupMessage(raw: string | null): string {
+  private formatEventSummary(raw: string | null): string {
     if (!raw) return 'Dawn breaks over the town.';
     if (raw === 'DOCTOR_SAVED') return 'Mafia attacked last night, but the Doctor saved their target!';
     if (raw === 'PEACEFUL_NIGHT') return 'Mafia held their fire last night — nobody was eliminated.';
+    if (raw === 'NO_CONSENSUS') return 'The town could not agree on a vote — nobody was eliminated.';
     if (raw.startsWith('ELIMINATED:')) {
       const [, , name, role] = raw.split(':');
       return `${name} was eliminated during the night — they were a ${role}!`;
+    }
+    if (raw.startsWith('VOTED_OUT:')) {
+      const [, , name, role] = raw.split(':');
+      return `${name} was voted out by the town — they were a ${role}!`;
     }
     return raw;
   }
 
   async onTimerExpire(state: InternalMafiaState): Promise<InternalMafiaState> {
     const ext = state as ExtendedMafiaState;
-    const order: MafiaPhase[] = [
-      'ROLE_REVEAL',
-      'NIGHT_MAFIA',
-      'NIGHT_DOCTOR',
-      'NIGHT_DETECTIVE',
-      'MORNING_REVEAL',
-      'DAY_DEBATE',
-      'DAY_VOTING',
-    ];
-
     const protectedId = ext._protectedHostId ?? null;
     const canUseShield = Boolean(
       protectedId && !ext._mohhShieldUsed && state.participants[protectedId]?.isAlive
     );
 
     if (state.phase === 'NIGHT_DETECTIVE') {
+      state.latestTombstone = null;
       resolveNightPhase(state);
+
       if (canUseShield && protectedId && !state.participants[protectedId]?.isAlive) {
         state.participants[protectedId].isAlive = true;
         ext._mohhShieldUsed = true;
-        delete state.revealedWills[protectedId];
-        state.latestTombstone = null;
+        state.pendingLastWillId = null;
         state.morningHeadline = 'DOCTOR_SAVED';
+        const last = state.chronicleHistory[state.chronicleHistory.length - 1];
+        if (last) {
+          last.headline = 'Mafia attacked last night, but the Doctor saved their target!';
+          last.stampText = 'MIRACLE SAVE';
+          last.tone = 'safe';
+        }
       }
+
+      const winner = evaluateWinner(state);
+      if (winner) {
+        state.winner = winner;
+        state.phase = 'GAME_OVER';
+        state.phaseEndsAt = null;
+        state.nightEventNotice = null;
+        return state;
+      }
+
+      if (state.pendingLastWillId && state.participants[state.pendingLastWillId]) {
+        const victim = state.participants[state.pendingLastWillId];
+        state.lastWillReturnPhase = 'MORNING_REVEAL';
+        state.phase = 'LAST_WILL';
+        state.nightStatusAlert = `✍️ ${victim.name} was eliminated — 5s to write their Last Will...`;
+        state.nightEventNotice = this.makeNotice(
+          'FINAL WORDS',
+          `${victim.name} was eliminated and is writing their Last Will (5s)...`,
+          'dawn'
+        );
+        state.phaseEndsAt = this.nextDeadline('LAST_WILL', state.conductorId, state.debateDurationMs, state.nightDurationMs);
+        return state;
+      }
+
+      state.phase = 'MORNING_REVEAL';
+      state.nightStatusAlert = null;
+      state.nightEventNotice = this.makeNotice('DAWN REPORT', this.formatEventSummary(state.morningHeadline), 'dawn');
+      state.phaseEndsAt = this.nextDeadline('MORNING_REVEAL', state.conductorId, state.debateDurationMs, state.nightDurationMs);
+      return state;
     }
 
     if (state.phase === 'DAY_VOTING') {
+      // Clear prior round's Last Will once voting finishes
+      state.latestTombstone = null;
       const wasAlive = new Set(Object.values(state.participants).filter((p) => p.isAlive).map((p) => p.id));
       const snapshotVotes = { ...state.dayVotes };
       resolveDayVotePhase(state);
@@ -304,8 +361,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
       if (canUseShield && protectedId && !state.participants[protectedId]?.isAlive) {
         state.participants[protectedId].isAlive = true;
         ext._mohhShieldUsed = true;
-        delete state.revealedWills[protectedId];
-        state.latestTombstone = null;
+        state.pendingLastWillId = null;
         state.morningHeadline = 'NO_CONSENSUS';
       }
 
@@ -315,6 +371,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
         state.morningHeadline = '🃏 THE JESTER FOOLED YOU ALL! Jester wins instantly!';
         state.phase = 'GAME_OVER';
         state.phaseEndsAt = null;
+        state.nightEventNotice = null;
         return state;
       }
 
@@ -328,19 +385,71 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
           state.morningHeadline = `💣 KARMA TRAP! Innocent Civilian voted out — ${state.participants[accuser].name} (${state.participants[accuser].role}) fell with them!`;
         }
       }
-    }
 
-    const winner = evaluateWinner(state);
-    if (winner) {
-      state.winner = winner;
-      state.phase = 'GAME_OVER';
-      state.phaseEndsAt = null;
+      const winner = evaluateWinner(state);
+      if (winner) {
+        state.winner = winner;
+        state.phase = 'GAME_OVER';
+        state.phaseEndsAt = null;
+        state.nightEventNotice = null;
+        return state;
+      }
+
+      if (state.pendingLastWillId && state.participants[state.pendingLastWillId]) {
+        const victim = state.participants[state.pendingLastWillId];
+        state.lastWillReturnPhase = 'NIGHT_MAFIA';
+        state.phase = 'LAST_WILL';
+        state.nightStatusAlert = `✍️ ${victim.name} was voted out — 5s to write their Last Will...`;
+        state.nightEventNotice = this.makeNotice(
+          'FINAL WORDS',
+          `${victim.name} was voted out and is writing their Last Will (5s)...`,
+          'dawn'
+        );
+        state.phaseEndsAt = this.nextDeadline('LAST_WILL', state.conductorId, state.debateDurationMs, state.nightDurationMs);
+        return state;
+      }
+
+      state.round += 1;
+      state.phase = 'NIGHT_MAFIA';
+      state.conductorChannel = 'MAFIA';
+      state.nightStatusAlert = '🔪 Mafia is choosing a target...';
+      state.nightEventNotice = this.makeNotice('VOTE VERDICT', this.formatEventSummary(state.morningHeadline), 'dawn');
+      state.phaseEndsAt = this.nextDeadline('NIGHT_MAFIA', state.conductorId, state.debateDurationMs, state.nightDurationMs);
       return state;
     }
 
-    const nextIdx = (order.indexOf(state.phase) + 1) % order.length;
-    const nextPhase = nextIdx === 0 ? 'NIGHT_MAFIA' : order[nextIdx];
-    if (nextPhase === 'NIGHT_MAFIA' && state.phase === 'DAY_VOTING') state.round += 1;
+    if (state.phase === 'LAST_WILL') {
+      state.pendingLastWillId = null;
+      const targetPhase = state.lastWillReturnPhase;
+      if (targetPhase === 'NIGHT_MAFIA') {
+        state.round += 1;
+        state.phase = 'NIGHT_MAFIA';
+        state.conductorChannel = 'MAFIA';
+        state.nightStatusAlert = '🔪 Mafia is choosing a target...';
+        state.nightEventNotice = null;
+        state.phaseEndsAt = this.nextDeadline('NIGHT_MAFIA', state.conductorId, state.debateDurationMs, state.nightDurationMs);
+      } else {
+        state.phase = 'MORNING_REVEAL';
+        state.nightStatusAlert = null;
+        state.nightEventNotice = this.makeNotice('DAWN REPORT', this.formatEventSummary(state.morningHeadline), 'dawn');
+        state.phaseEndsAt = this.nextDeadline('MORNING_REVEAL', state.conductorId, state.debateDurationMs, state.nightDurationMs);
+      }
+      return state;
+    }
+
+    const linearNext: Record<MafiaPhase, MafiaPhase> = {
+      ROLE_REVEAL: 'NIGHT_MAFIA',
+      NIGHT_MAFIA: 'NIGHT_DOCTOR',
+      NIGHT_DOCTOR: 'NIGHT_DETECTIVE',
+      NIGHT_DETECTIVE: 'MORNING_REVEAL',
+      LAST_WILL: 'MORNING_REVEAL',
+      MORNING_REVEAL: 'DAY_DEBATE',
+      DAY_DEBATE: 'DAY_VOTING',
+      DAY_VOTING: 'NIGHT_MAFIA',
+      GAME_OVER: 'GAME_OVER',
+    };
+
+    const nextPhase = linearNext[state.phase];
     if (nextPhase === 'DAY_DEBATE') state.debateSkips = {};
 
     state.nightStatusAlert =
@@ -352,11 +461,7 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
             ? '🔍 Detective is investigating a suspect...'
             : null;
 
-    state.nightEventNotice =
-      nextPhase === 'MORNING_REVEAL'
-        ? this.makeNotice('DAWN REPORT', this.formatDawnPopupMessage(state.morningHeadline), 'dawn')
-        : null;
-
+    state.nightEventNotice = null;
     state.phase = nextPhase;
     state.conductorChannel = nextPhase === 'NIGHT_MAFIA' ? 'MAFIA' : 'ALL';
     state.phaseEndsAt = this.nextDeadline(
@@ -398,6 +503,8 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
             ? viewerId in state.detectiveTargets
             : false;
 
+    const pendingVictim = state.pendingLastWillId ? state.participants[state.pendingLastWillId] : null;
+
     return {
       phase: state.phase,
       round: state.round,
@@ -429,12 +536,14 @@ export class MafiaEngine implements IGameEngine<InternalMafiaState, MafiaAction,
       hasLockedNightAction,
       nightStatusAlert: state.nightStatusAlert,
       nightEventNotice: state.nightEventNotice,
+      pendingLastWillPlayerId: pendingVictim?.id ?? null,
+      pendingLastWillPlayerName: pendingVictim?.name ?? null,
       hasVotedToday: viewerId in state.dayVotes,
       debateSkipCount: aliveList.filter((p) => state.debateSkips[p.id]).length,
       aliveCount: aliveList.length,
       hasSkippedDebate: Boolean(state.debateSkips[viewerId]),
-      myLastWill: state.lastWills[viewerId] ?? '',
       latestTombstone: state.latestTombstone,
+      chronicleHistory: state.chronicleHistory,
       detectiveReport: state.detectiveReports[viewerId] ?? null,
       detectiveHistory: state.detectiveHistory[viewerId] ?? [],
       morningHeadline: state.morningHeadline,

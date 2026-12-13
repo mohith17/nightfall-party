@@ -2,12 +2,17 @@ import { useEffect, useState } from 'react';
 import {
   Clock,
   FastForward,
-  FileText,
   LogOut,
   SkipForward,
   Trophy,
 } from 'lucide-react';
-import { DetectiveCaseEntry, GamePhaseSnapshot, MafiaClientView, RoomState } from '@nightfall/shared';
+import {
+  ChronicleEntry,
+  DetectiveCaseEntry,
+  GamePhaseSnapshot,
+  MafiaClientView,
+  RoomState,
+} from '@nightfall/shared';
 import { socket } from '../../../socket/socketClient';
 import { clearActiveRoom } from '../../../socket/playerSession';
 import { GlassCard } from '../../../ui/primitives/GlassCard';
@@ -18,6 +23,8 @@ import { SkyArcBanner } from './SkyArcBanner';
 import { MafiaPlayerGrid } from './MafiaPlayerGrid';
 import { MafiaAlertsAndLog } from './MafiaAlertsAndLog';
 import { DetectiveDossierModal } from './DetectiveDossierModal';
+import { ChronicleStampModal } from './ChronicleStampModal';
+import { LastWillModal } from './LastWillModal';
 import { NightEventPopup } from './NightEventPopup';
 
 interface MafiaBoardProps {
@@ -30,14 +37,9 @@ interface MafiaBoardProps {
 export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
   const view = gameView as MafiaClientView;
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
-  const [willDraft, setWillDraft] = useState(view.myLastWill ?? '');
-  const [willSaved, setWillSaved] = useState(false);
   const [activeDossier, setActiveDossier] = useState<DetectiveCaseEntry | null>(null);
+  const [activeChronicle, setActiveChronicle] = useState<ChronicleEntry | null>(null);
   const [shownDossierRound, setShownDossierRound] = useState<number>(0);
-
-  useEffect(() => {
-    setWillDraft(view.myLastWill ?? '');
-  }, [view.myLastWill]);
 
   useEffect(() => {
     if (!phase.endsAt) return setSecondsLeft(null);
@@ -90,18 +92,15 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
     }
   };
 
-  const saveWill = (e: React.FormEvent) => {
-    e.preventDefault();
-    socket.emit('game:action', { type: 'SET_LAST_WILL', text: willDraft });
-    setWillSaved(true);
-    setTimeout(() => setWillSaved(false), 1600);
-  };
-
   const isLowTime = secondsLeft !== null && secondsLeft <= 10;
+  const showMyLastWillPopup =
+    view.phase === 'LAST_WILL' && view.pendingLastWillPlayerId === myId;
 
   return (
     <div style={{ maxWidth: 960, margin: '0 auto', padding: '18px 16px 32px' }}>
-      <NightEventPopup notice={view.nightEventNotice} />
+      <NightEventPopup notice={view.nightEventNotice} phase={view.phase} />
+
+      <LastWillModal open={showMyLastWillPopup} secondsLeft={secondsLeft} />
 
       <GlassCard
         style={{
@@ -159,7 +158,11 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
 
       <SkyArcBanner phase={view.phase} myRole={view.myRole} />
 
-      <MafiaAlertsAndLog view={view} onReopenDossier={setActiveDossier} />
+      <MafiaAlertsAndLog
+        view={view}
+        onReopenDossier={setActiveDossier}
+        onOpenChronicle={setActiveChronicle}
+      />
 
       {view.myRole === 'CONDUCTOR' && <ConductorConsole activeChannel={view.conductorChannel} />}
 
@@ -218,36 +221,6 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
         </GlassCard>
       )}
 
-      {view.isAlive && view.myRole !== 'CONDUCTOR' && view.phase !== 'GAME_OVER' && (
-        <form
-          onSubmit={saveWill}
-          className="bloomm-card"
-          style={{
-            padding: '12px 16px',
-            marginBottom: 16,
-            display: 'flex',
-            gap: 10,
-            alignItems: 'center',
-            flexWrap: 'wrap',
-          }}
-        >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-muted)' }}>
-            <FileText size={15} /> Last Will:
-          </span>
-          <input
-            value={willDraft}
-            maxLength={140}
-            onChange={(e) => setWillDraft(e.target.value)}
-            placeholder="Write a 1-sentence note revealed if you are eliminated..."
-            className="bloomm-pill"
-            style={{ flex: 1, minWidth: 200, cursor: 'text' }}
-          />
-          <PillButton type="submit" style={{ color: 'var(--accent)' }}>
-            {willSaved ? 'Saved ✓' : 'Save Will'}
-          </PillButton>
-        </form>
-      )}
-
       {view.phase === 'DAY_DEBATE' && view.isAlive && view.myRole !== 'CONDUCTOR' && (
         <div style={{ marginBottom: 14, display: 'flex', justifyContent: 'flex-end' }}>
           <PillButton
@@ -285,6 +258,7 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
       />
 
       <DetectiveDossierModal report={activeDossier} onClose={() => setActiveDossier(null)} />
+      <ChronicleStampModal entry={activeChronicle} onClose={() => setActiveChronicle(null)} />
     </div>
   );
 }

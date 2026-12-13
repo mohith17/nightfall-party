@@ -5,6 +5,7 @@ export type MafiaPhase =
   | 'NIGHT_MAFIA'
   | 'NIGHT_DOCTOR'
   | 'NIGHT_DETECTIVE'
+  | 'LAST_WILL'
   | 'MORNING_REVEAL'
   | 'DAY_DEBATE'
   | 'DAY_VOTING'
@@ -16,7 +17,7 @@ export type MafiaAction =
   | { type: 'NIGHT_TARGET'; targetId: string | null }
   | { type: 'DAY_VOTE'; targetId: string | null }
   | { type: 'SKIP_DEBATE' }
-  | { type: 'SET_LAST_WILL'; text: string }
+  | { type: 'SUBMIT_LAST_WILL'; text: string }
   | { type: 'CONDUCTOR_WHISPER'; channel: ConductorWhisperChannel };
 
 export interface MafiaPlayerView {
@@ -44,6 +45,16 @@ export interface NightEventNotice {
   tone: 'mafia' | 'doctor' | 'detective' | 'dawn';
 }
 
+export interface ChronicleEntry {
+  id: string;
+  label: string;
+  headline: string;
+  stampText: string;
+  tone: 'danger' | 'safe' | 'neutral';
+  willText?: string | null;
+  willAuthor?: string | null;
+}
+
 export interface MafiaClientView {
   phase: MafiaPhase;
   round: number;
@@ -54,12 +65,14 @@ export interface MafiaClientView {
   hasLockedNightAction: boolean;
   nightStatusAlert: string | null;
   nightEventNotice: NightEventNotice | null;
+  pendingLastWillPlayerId: string | null;
+  pendingLastWillPlayerName: string | null;
   hasVotedToday: boolean;
   debateSkipCount: number;
   aliveCount: number;
   hasSkippedDebate: boolean;
-  myLastWill: string;
   latestTombstone: { playerId: string; playerName: string; will: string } | null;
+  chronicleHistory: ChronicleEntry[];
   detectiveReport: DetectiveCaseEntry | null;
   detectiveHistory: DetectiveCaseEntry[];
   morningHeadline: string | null;

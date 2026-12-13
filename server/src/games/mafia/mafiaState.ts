@@ -1,4 +1,5 @@
 import {
+  ChronicleEntry,
   ConductorWhisperChannel,
   DetectiveCaseEntry,
   MafiaPhase,
@@ -29,11 +30,13 @@ export interface InternalMafiaState {
   detectiveHistory: Record<string, DetectiveCaseEntry[]>;
   nightStatusAlert: string | null;
   nightEventNotice: NightEventNotice | null;
+  pendingLastWillId: string | null;
+  lastWillReturnPhase: 'MORNING_REVEAL' | 'NIGHT_MAFIA';
   dayVotes: Record<string, string | null>;
   debateSkips: Record<string, boolean>;
-  lastWills: Record<string, string>;
   revealedWills: Record<string, string>;
   latestTombstone: { playerId: string; playerName: string; will: string } | null;
+  chronicleHistory: ChronicleEntry[];
   morningHeadline: string | null;
   winner: 'TOWN' | 'MAFIA' | null;
   conductorChannel: ConductorWhisperChannel;
@@ -44,6 +47,7 @@ export const SYSTEM_PHASE_MS: Record<MafiaPhase, number | null> = {
   NIGHT_MAFIA: 25_000,
   NIGHT_DOCTOR: 25_000,
   NIGHT_DETECTIVE: 25_000,
+  LAST_WILL: 5_000,
   MORNING_REVEAL: 8_000,
   DAY_DEBATE: 90_000,
   DAY_VOTING: 30_000,

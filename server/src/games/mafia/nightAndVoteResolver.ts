@@ -1,20 +1,5 @@
 import { InternalMafiaState } from './mafiaState.js';
 
-function recordEliminationWill(state: InternalMafiaState, victimId: string): void {
-  const victim = state.participants[victimId];
-  const will = state.lastWills[victimId]?.trim();
-  if (will && victim) {
-    state.revealedWills[victimId] = will;
-    state.latestTombstone = {
-      playerId: victimId,
-      playerName: victim.name,
-      will,
-    };
-  } else {
-    state.latestTombstone = null;
-  }
-}
-
 export function resolveNightPhase(state: InternalMafiaState): void {
   const tally = new Map<string, number>();
   Object.values(state.mafiaVotes).forEach((targetId) => {
@@ -34,22 +19,42 @@ export function resolveNightPhase(state: InternalMafiaState): void {
     Object.values(state.doctorTargets).filter((id): id is string => Boolean(id))
   );
 
+  state.pendingLastWillId = null;
+
   if (victimId && state.participants[victimId]) {
     if (savedSet.has(victimId)) {
       state.morningHeadline = 'DOCTOR_SAVED';
-      state.latestTombstone = null;
+      state.chronicleHistory.push({
+        id: `night-${state.round}-${Date.now()}`,
+        label: `Night ${state.round}`,
+        headline: 'Mafia attacked last night, but the Doctor saved their target!',
+        stampText: 'MIRACLE SAVE',
+        tone: 'safe',
+      });
     } else {
       const victim = state.participants[victimId];
       victim.isAlive = false;
+      state.pendingLastWillId = victim.id;
       state.morningHeadline = `ELIMINATED:${victim.id}:${victim.name}:${victim.role}`;
-      recordEliminationWill(state, victimId);
+      state.chronicleHistory.push({
+        id: `night-${state.round}-${Date.now()}`,
+        label: `Night ${state.round}`,
+        headline: `${victim.name} was eliminated during the night — they were a ${victim.role}!`,
+        stampText: `${victim.role} ELIMINATED`,
+        tone: 'danger',
+      });
     }
   } else {
     state.morningHeadline = 'PEACEFUL_NIGHT';
-    state.latestTombstone = null;
+    state.chronicleHistory.push({
+      id: `night-${state.round}-${Date.now()}`,
+      label: `Night ${state.round}`,
+      headline: 'Dawn breaks — Mafia held their fire last night. Nobody was eliminated.',
+      stampText: 'PEACEFUL NIGHT',
+      tone: 'safe',
+    });
   }
 
-  // Populate investigation dossiers for EVERY alive Detective who chose a target
   const aliveDetectives = Object.values(state.participants).filter(
     (p) => p.isAlive && p.role === 'DETECTIVE'
   );
@@ -65,8 +70,7 @@ export function resolveNightPhase(state: InternalMafiaState): void {
         isMafia: target.role === 'MAFIA',
       };
       state.detectiveReports[det.id] = entry;
-      const prevHistory = state.detectiveHistory[det.id] ?? [];
-      state.detectiveHistory[det.id] = [...prevHistory, entry];
+      state.detectiveHistory[det.id] = [...(state.detectiveHistory[det.id] ?? []), entry];
     } else {
       state.detectiveReports[det.id] = null;
     }
@@ -97,14 +101,29 @@ export function resolveDayVotePhase(state: InternalMafiaState): void {
     }
   }
 
+  state.pendingLastWillId = null;
+
   if (!isTie && topTarget && state.participants[topTarget]) {
     const victim = state.participants[topTarget];
     victim.isAlive = false;
+    state.pendingLastWillId = victim.id;
     state.morningHeadline = `VOTED_OUT:${victim.id}:${victim.name}:${victim.role}`;
-    recordEliminationWill(state, topTarget);
+    state.chronicleHistory.push({
+      id: `day-${state.round}-${Date.now()}`,
+      label: `Day ${state.round}`,
+      headline: `${victim.name} was voted out by the town — they were a ${victim.role}!`,
+      stampText: `${victim.role} EXILED`,
+      tone: 'danger',
+    });
   } else {
     state.morningHeadline = 'NO_CONSENSUS';
-    state.latestTombstone = null;
+    state.chronicleHistory.push({
+      id: `day-${state.round}-${Date.now()}`,
+      label: `Day ${state.round}`,
+      headline: 'The town could not agree on a vote — nobody was eliminated.',
+      stampText: 'NO CONSENSUS',
+      tone: 'neutral',
+    });
   }
 
   state.dayVotes = {};
