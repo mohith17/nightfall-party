@@ -10,34 +10,32 @@ interface MafiaAtmosphereSceneProps {
   inGame: boolean;
 }
 
-export function MafiaAtmosphereScene({ theme, phaseName, inGame }: MafiaAtmosphereSceneProps) {
-  const activeTime: TimeOfDay = useMemo(() => {
-    if (inGame) {
-      if (phaseName.startsWith('NIGHT_') || phaseName === 'LAST_WILL') return 'night';
-      if (phaseName === 'DAY_VOTING') return 'evening';
-      return 'morning';
-    }
-    if (theme === 'midnight-slate') return 'night';
-    if (theme === 'burgundy-noir') return 'evening';
-    return 'morning';
-  }, [theme, phaseName, inGame]);
+function mapThemeToTimeOfDay(theme: ThemeId): TimeOfDay {
+  if (theme === 'midnight-slate') return 'night';
+  if (theme === 'burgundy-noir') return 'evening';
+  return 'morning';
+}
+
+export function MafiaAtmosphereScene({ theme }: MafiaAtmosphereSceneProps) {
+  const activeTime: TimeOfDay = useMemo(() => mapThemeToTimeOfDay(theme), [theme]);
 
   const [currentScene, setCurrentScene] = useState<SceneDefinition>(() =>
     pickRandomScene(activeTime)
   );
-  const [fadingScene, setFadingScene] = useState<SceneDefinition | null>(null);
+
+  const currentSceneRef = useRef<SceneDefinition>(currentScene);
+  currentSceneRef.current = currentScene;
 
   const canvasMainRef = useRef<HTMLCanvasElement | null>(null);
-  const canvasPrevRef = useRef<HTMLCanvasElement | null>(null);
   const pointerRef = useRef<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
 
   useEffect(() => {
-    if (activeTime === currentScene.timeOfDay) return;
-    setFadingScene(currentScene);
-    setCurrentScene(pickRandomScene(activeTime, currentScene.id));
-    const timer = window.setTimeout(() => setFadingScene(null), 1850);
-    return () => window.clearTimeout(timer);
-  }, [activeTime, currentScene]);
+    const prev = currentSceneRef.current;
+    if (prev.timeOfDay === activeTime) return;
+    const next = pickRandomScene(activeTime, prev.id);
+    currentSceneRef.current = next;
+    setCurrentScene(next);
+  }, [activeTime]);
 
   useEffect(() => {
     const updatePointer = (clientX: number, clientY: number) => {
@@ -63,7 +61,6 @@ export function MafiaAtmosphereScene({ theme, phaseName, inGame }: MafiaAtmosphe
     if (!mainCtx) return;
 
     const engineMain = new PixelMatrixEngine();
-    const enginePrev = new PixelMatrixEngine();
 
     let w = window.innerWidth;
     let h = window.innerHeight;
@@ -72,10 +69,6 @@ export function MafiaAtmosphereScene({ theme, phaseName, inGame }: MafiaAtmosphe
       h = window.innerHeight;
       mainCanvas.width = w;
       mainCanvas.height = h;
-      if (canvasPrevRef.current) {
-        canvasPrevRef.current.width = w;
-        canvasPrevRef.current.height = h;
-      }
     };
     resize();
     window.addEventListener('resize', resize);
@@ -84,8 +77,20 @@ export function MafiaAtmosphereScene({ theme, phaseName, inGame }: MafiaAtmosphe
     let lastFrame = 0;
     const start = performance.now();
 
+    // Render the first frame immediately on scene swap so zero stale pixels appear behind blackout
+    engineMain.renderFrame(
+      mainCtx,
+      w,
+      h,
+      0,
+      pointerRef.current,
+      currentScene.renderStyle,
+      currentScene.draw
+    );
+
     const loop = (now: number) => {
-      if (now - lastFrame >= 32) {
+      const interval = currentScene.renderStyle === 'scenic' ? 16 : 32;
+      if (now - lastFrame >= interval) {
         lastFrame = now;
         const elapsed = (now - start) / 1000;
         engineMain.renderFrame(
@@ -94,24 +99,9 @@ export function MafiaAtmosphereScene({ theme, phaseName, inGame }: MafiaAtmosphe
           h,
           elapsed,
           pointerRef.current,
-          currentScene.dotStyle,
+          currentScene.renderStyle,
           currentScene.draw
         );
-
-        if (fadingScene && canvasPrevRef.current) {
-          const prevCtx = canvasPrevRef.current.getContext('2d');
-          if (prevCtx) {
-            enginePrev.renderFrame(
-              prevCtx,
-              w,
-              h,
-              elapsed,
-              pointerRef.current,
-              fadingScene.dotStyle,
-              fadingScene.draw
-            );
-          }
-        }
       }
       raf = requestAnimationFrame(loop);
     };
@@ -121,7 +111,7 @@ export function MafiaAtmosphereScene({ theme, phaseName, inGame }: MafiaAtmosphe
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
     };
-  }, [currentScene, fadingScene]);
+  }, [currentScene]);
 
   return (
     <div
@@ -134,7 +124,7 @@ export function MafiaAtmosphereScene({ theme, phaseName, inGame }: MafiaAtmosphe
         overflow: 'hidden',
         pointerEvents: 'none',
         zIndex: 0,
-        background: '#141826',
+        background: '#060913',
       }}
     >
       <canvas
@@ -147,21 +137,6 @@ export function MafiaAtmosphereScene({ theme, phaseName, inGame }: MafiaAtmosphe
         }}
       />
 
-      {fadingScene && (
-        <canvas
-          key={fadingScene.id}
-          ref={canvasPrevRef}
-          style={{
-            position: 'absolute',
-            inset: 0,
-            width: '100%',
-            height: '100%',
-            opacity: 0,
-            transition: 'opacity 1.8s ease-in-out',
-          }}
-        />
-      )}
-
       <div
         style={{
           position: 'absolute',
@@ -169,8 +144,8 @@ export function MafiaAtmosphereScene({ theme, phaseName, inGame }: MafiaAtmosphe
           background:
             activeTime === 'morning'
               ? 'rgba(12, 16, 28, 0.05)'
-              : 'rgba(8, 11, 22, 0.12)',
-          transition: 'background 1.8s ease',
+              : 'rgba(6, 10, 20, 0.1)',
+          transition: 'background 0.4s ease',
         }}
       />
     </div>

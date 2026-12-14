@@ -1,5 +1,7 @@
 export type TimeOfDay = 'morning' | 'evening' | 'night';
 
+export type SceneRenderStyle = 'scenic' | 'smooth' | 'led' | 'mosaic';
+
 export interface SceneRenderContext {
   ctx: CanvasRenderingContext2D;
   w: number;
@@ -14,6 +16,6 @@ export interface SceneDefinition {
   id: string;
   name: string;
   timeOfDay: TimeOfDay;
-  dotStyle: 'mosaic' | 'led';
+  renderStyle: SceneRenderStyle;
   draw: SceneDrawFn;
 }

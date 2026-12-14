@@ -1,25 +1,25 @@
 import { SceneDefinition, TimeOfDay } from './sceneTypes';
-import { drawMorningSeasideScene } from './pack1/morningSeasideScene';
-import { drawEveningBridgeScene } from './pack1/eveningBridgeScene';
-import { drawNightPierScene } from './pack1/nightPierScene';
-import { drawLakesideSwingMorningScene } from './pack2/lakesideSwingMorningScene';
-import { drawDaisyMeadowNightScene } from './pack2/daisyMeadowNightScene';
-import { drawCatSnowNightScene } from './pack2/catSnowNightScene';
-import { drawAuroraNightScene } from './pack2/auroraNightScene';
+import { drawMorningSeasideScene } from './morning/morningSeasideScene';
+import { drawLakesideSwingMorningScene } from './morning/lakesideSwingMorningScene';
+import { drawEveningBridgeScene } from './evening/eveningBridgeScene';
+import { drawDaisyMeadowNightScene } from './night/daisyMeadowNightScene';
+import { drawNightPierScene } from './night/nightPierScene';
+import { drawCatSnowNightScene } from './night/catSnowNightScene';
+import { drawAuroraNightScene } from './night/auroraNightScene';
 
 export const MORNING_SCENES: SceneDefinition[] = [
   {
     id: 'morning-seaside-balcony',
     name: 'Seaside Balcony & Ginger Cat',
     timeOfDay: 'morning',
-    dotStyle: 'led',
+    renderStyle: 'led',
     draw: drawMorningSeasideScene,
   },
   {
     id: 'morning-lakeside-swing',
     name: 'Sunlit Willow & Rope Swing',
     timeOfDay: 'morning',
-    dotStyle: 'led',
+    renderStyle: 'led',
     draw: drawLakesideSwingMorningScene,
   },
 ];
@@ -29,39 +29,39 @@ export const EVENING_SCENES: SceneDefinition[] = [
     id: 'evening-golden-bridge',
     name: 'Golden-Hour Suspension Bridge',
     timeOfDay: 'evening',
-    dotStyle: 'led',
+    renderStyle: 'led',
     draw: drawEveningBridgeScene,
   },
 ];
 
 export const NIGHT_SCENES: SceneDefinition[] = [
   {
-    id: 'night-harbor-pier',
-    name: 'Starry Harbor Pier & Fireflies',
-    timeOfDay: 'night',
-    dotStyle: 'led',
-    draw: drawNightPierScene,
-  },
-  {
     id: 'night-daisy-meadow',
     name: 'Moonlit Daisy Meadow',
     timeOfDay: 'night',
-    dotStyle: 'led',
+    renderStyle: 'scenic',
     draw: drawDaisyMeadowNightScene,
-  },
-  {
-    id: 'night-snowy-cat',
-    name: 'Snowy Streetlamp & Black Cat',
-    timeOfDay: 'night',
-    dotStyle: 'led',
-    draw: drawCatSnowNightScene,
   },
   {
     id: 'night-arctic-aurora',
     name: 'Northern Lights & Ice Lake',
     timeOfDay: 'night',
-    dotStyle: 'led',
+    renderStyle: 'scenic',
     draw: drawAuroraNightScene,
+  },
+  {
+    id: 'night-snowy-cat',
+    name: 'Snowy Streetlamp & Black Cat',
+    timeOfDay: 'night',
+    renderStyle: 'scenic',
+    draw: drawCatSnowNightScene,
+  },
+  {
+    id: 'night-harbor-pier',
+    name: 'Starry Harbor Pier & Fireflies',
+    timeOfDay: 'night',
+    renderStyle: 'scenic',
+    draw: drawNightPierScene,
   },
 ];
 
@@ -71,10 +71,32 @@ const POOLS: Record<TimeOfDay, SceneDefinition[]> = {
   night: NIGHT_SCENES,
 };
 
+const shuffledQueues: Record<TimeOfDay, string[]> = {
+  morning: [],
+  evening: [],
+  night: [],
+};
+
+function refillShuffledDeck(timeOfDay: TimeOfDay, excludeId?: string): string[] {
+  const ids = POOLS[timeOfDay].map((s) => s.id);
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+  if (excludeId && ids.length > 1 && ids[0] === excludeId) {
+    [ids[0], ids[1]] = [ids[1], ids[0]];
+  }
+  return ids;
+}
+
 export function pickRandomScene(timeOfDay: TimeOfDay, excludeId?: string): SceneDefinition {
   const pool = POOLS[timeOfDay];
   if (pool.length === 1) return pool[0];
-  const candidates = excludeId ? pool.filter((s) => s.id !== excludeId) : pool;
-  const list = candidates.length > 0 ? candidates : pool;
-  return list[Math.floor(Math.random() * list.length)];
+
+  if (shuffledQueues[timeOfDay].length === 0) {
+    shuffledQueues[timeOfDay] = refillShuffledDeck(timeOfDay, excludeId);
+  }
+
+  const nextId = shuffledQueues[timeOfDay].shift();
+  return pool.find((s) => s.id === nextId) ?? pool[0];
 }
