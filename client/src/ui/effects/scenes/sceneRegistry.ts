@@ -1,6 +1,5 @@
 import { SceneDefinition, TimeOfDay } from './sceneTypes';
 import { drawMorningSeasideScene } from './morning/morningSeasideScene';
-import { drawLakesideSwingMorningScene } from './morning/lakesideSwingMorningScene';
 import { drawEveningBridgeScene } from './evening/eveningBridgeScene';
 import { drawDaisyMeadowNightScene } from './night/daisyMeadowNightScene';
 import { drawNightPierScene } from './night/nightPierScene';
@@ -12,15 +11,8 @@ export const MORNING_SCENES: SceneDefinition[] = [
     id: 'morning-seaside-balcony',
     name: 'Seaside Balcony & Ginger Cat',
     timeOfDay: 'morning',
-    renderStyle: 'led',
+    renderStyle: 'scenic',
     draw: drawMorningSeasideScene,
-  },
-  {
-    id: 'morning-lakeside-swing',
-    name: 'Sunlit Willow & Rope Swing',
-    timeOfDay: 'morning',
-    renderStyle: 'led',
-    draw: drawLakesideSwingMorningScene,
   },
 ];
 
@@ -43,11 +35,11 @@ export const NIGHT_SCENES: SceneDefinition[] = [
     draw: drawDaisyMeadowNightScene,
   },
   {
-    id: 'night-arctic-aurora',
-    name: 'Northern Lights & Ice Lake',
+    id: 'night-harbor-pier',
+    name: 'Starry Harbor Pier & Fireflies',
     timeOfDay: 'night',
     renderStyle: 'scenic',
-    draw: drawAuroraNightScene,
+    draw: drawNightPierScene,
   },
   {
     id: 'night-snowy-cat',
@@ -57,11 +49,11 @@ export const NIGHT_SCENES: SceneDefinition[] = [
     draw: drawCatSnowNightScene,
   },
   {
-    id: 'night-harbor-pier',
-    name: 'Starry Harbor Pier & Fireflies',
+    id: 'night-arctic-aurora',
+    name: 'Northern Lights & Ice Lake',
     timeOfDay: 'night',
     renderStyle: 'scenic',
-    draw: drawNightPierScene,
+    draw: drawAuroraNightScene,
   },
 ];
 
@@ -71,13 +63,15 @@ const POOLS: Record<TimeOfDay, SceneDefinition[]> = {
   night: NIGHT_SCENES,
 };
 
-const shuffledQueues: Record<TimeOfDay, string[]> = {
+const decks: Record<TimeOfDay, string[]> = {
   morning: [],
   evening: [],
   night: [],
 };
 
-function refillShuffledDeck(timeOfDay: TimeOfDay, excludeId?: string): string[] {
+let initialNightServed = false;
+
+function refillDeck(timeOfDay: TimeOfDay, excludeId?: string): string[] {
   const ids = POOLS[timeOfDay].map((s) => s.id);
   for (let i = ids.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -93,10 +87,18 @@ export function pickRandomScene(timeOfDay: TimeOfDay, excludeId?: string): Scene
   const pool = POOLS[timeOfDay];
   if (pool.length === 1) return pool[0];
 
-  if (shuffledQueues[timeOfDay].length === 0) {
-    shuffledQueues[timeOfDay] = refillShuffledDeck(timeOfDay, excludeId);
+  if (timeOfDay === 'night' && !initialNightServed) {
+    initialNightServed = true;
+    const daisy = pool.find((s) => s.id === 'night-daisy-meadow');
+    if (daisy) {
+      decks.night = refillDeck('night', daisy.id);
+      return daisy;
+    }
   }
 
-  const nextId = shuffledQueues[timeOfDay].shift();
+  if (decks[timeOfDay].length === 0) {
+    decks[timeOfDay] = refillDeck(timeOfDay, excludeId);
+  }
+  const nextId = decks[timeOfDay].shift();
   return pool.find((s) => s.id === nextId) ?? pool[0];
 }
