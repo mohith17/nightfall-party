@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Clock, Eye, EyeOff, RotateCcw } from 'lucide-react';
+import { CheckCircle2, Clock, RotateCcw } from 'lucide-react';
 import { AvalonClientView, GamePhaseSnapshot, RoomState } from '@nightfall/shared';
 import { socket } from '../../../socket/socketClient';
 import { GlassCard } from '../../../ui/primitives/GlassCard';
 import { PillButton } from '../../../ui/primitives/PillButton';
+import { FlipSecretCard } from '../../../ui/effects/FlipSecretCard';
+import { DotMatrixText } from '../../../ui/effects/DotMatrixText';
+import { TargetReticle } from '../../../ui/effects/TargetReticle';
 import { AvalonMissionTrack } from './AvalonMissionTrack';
 import { AvalonActionPanel } from './AvalonActionPanel';
 
@@ -37,6 +40,15 @@ export function AvalonBoard({ room, phase, gameView, myId }: AvalonBoardProps) {
 
   const isLeader = view.leaderId === myId;
   const isAssassin = view.assassinId === myId;
+
+  const roleTitle =
+    view.myRole === 'ORACLE'
+      ? 'ORACLE (LOYALIST)'
+      : view.myRole === 'ASSASSIN'
+        ? 'ASSASSIN (SABOTEUR)'
+        : view.myRole === 'SABOTEUR'
+          ? 'SABOTEUR'
+          : 'LOYALIST';
 
   return (
     <div style={{ maxWidth: 680, margin: '0 auto', padding: '16px 14px', display: 'grid', gap: 12 }}>
@@ -96,35 +108,27 @@ export function AvalonBoard({ room, phase, gameView, myId }: AvalonBoardProps) {
       )}
 
       {view.myRole !== 'CONDUCTOR' && (
-        <GlassCard style={{ padding: 15, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+        <FlipSecretCard
+          isHidden={hideRole}
+          onToggleHide={() => setHideRole((v) => !v)}
+          backTitle="COUNCIL ALLEGIANCE SEALED"
+          backSubtitle="Tap Peek to flip your faction card"
+        >
           <div>
             <div style={{ fontSize: '0.7rem', fontWeight: 800, color: 'var(--text-muted)' }}>
               YOUR SECRET ALLEGIANCE
             </div>
             <div style={{ fontSize: '1.25rem', fontWeight: 900, marginTop: 3 }}>
-              {hideRole
-                ? '••••••••'
-                : view.myRole === 'ORACLE'
-                  ? '🔮 ORACLE (LOYALIST)'
-                  : view.myRole === 'ASSASSIN'
-                    ? '🗡️ ASSASSIN (SABOTEUR)'
-                    : view.myRole === 'SABOTEUR'
-                      ? '💥 SABOTEUR'
-                      : '🛡️ LOYALIST'}
+              <DotMatrixText text={roleTitle} triggerKey={`${roleTitle}-${hideRole}`} />
             </div>
-            {!hideRole && view.knownEvilIds.length > 0 && (
+            {view.knownEvilIds.length > 0 && (
               <div style={{ fontSize: '0.76rem', color: '#fb7185', fontWeight: 700, marginTop: 4 }}>
                 {view.myRole === 'ORACLE' ? 'Vision — Saboteurs are: ' : 'Fellow Saboteurs: '}
                 {view.knownEvilIds.map((id) => nameOf(id)).join(', ')}
               </div>
             )}
           </div>
-
-          <PillButton onClick={() => setHideRole((v) => !v)} style={{ padding: '7px 11px', fontSize: '0.76rem' }}>
-            {hideRole ? <Eye size={14} /> : <EyeOff size={14} />}
-            {hideRole ? 'Peek' : 'Hide'}
-          </PillButton>
-        </GlassCard>
+        </FlipSecretCard>
       )}
 
       <AvalonActionPanel
@@ -149,11 +153,18 @@ export function AvalonBoard({ room, phase, gameView, myId }: AvalonBoardProps) {
                 else if (canSnipe) socket.emit('game:action', { type: 'ASSASSIN_GUESS', targetId: p.id });
               }}
               style={{
+                position: 'relative',
                 padding: 13,
                 borderColor: p.onMissionTeam ? 'var(--accent)' : 'var(--border-subtle)',
                 background: p.onMissionTeam ? 'var(--accent-soft)' : 'var(--bg-card)',
               }}
             >
+              <TargetReticle
+                active={clickable}
+                locked={p.onMissionTeam}
+                color={canSnipe ? '#fb7185' : 'var(--accent)'}
+              />
+
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontWeight: 800, fontSize: '0.88rem' }}>
                   {nameOf(p.id)} {p.id === myId ? '(You)' : ''}

@@ -2,8 +2,6 @@ import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
-  Eye,
-  EyeOff,
   RotateCcw,
   SkipForward,
   Trophy,
@@ -13,6 +11,9 @@ import { GamePhaseSnapshot, RoomState, UndercoverClientView } from '@nightfall/s
 import { socket } from '../../../socket/socketClient';
 import { GlassCard } from '../../../ui/primitives/GlassCard';
 import { PillButton } from '../../../ui/primitives/PillButton';
+import { FlipSecretCard } from '../../../ui/effects/FlipSecretCard';
+import { DotMatrixText } from '../../../ui/effects/DotMatrixText';
+import { TargetReticle } from '../../../ui/effects/TargetReticle';
 import { UndercoverClueCircle } from './UndercoverClueCircle';
 
 interface UndercoverBoardProps {
@@ -42,6 +43,9 @@ export function UndercoverBoard({ room, phase, gameView, myId }: UndercoverBoard
   );
   const nameOf = (id: string | null) =>
     room.players.find((p) => p.id === id)?.name ?? 'Player';
+
+  const secretLabel =
+    view.myRole === 'MR_WHITE' ? 'MR. WHITE (BLANK)' : view.myWord ?? '—';
 
   return (
     <div style={{ maxWidth: 640, margin: '0 auto', padding: '16px 14px', display: 'grid', gap: 12 }}>
@@ -94,17 +98,18 @@ export function UndercoverBoard({ room, phase, gameView, myId }: UndercoverBoard
       )}
 
       {view.myRole !== 'CONDUCTOR' && (
-        <GlassCard style={{ padding: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+        <FlipSecretCard
+          isHidden={hideWord}
+          onToggleHide={() => setHideWord((v) => !v)}
+          backTitle="SECRET WORD CARD SEALED"
+          backSubtitle="Tap Peek to flip your word card"
+        >
           <div>
             <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)' }}>
               YOUR SECRET WORD {view.myRole === 'MR_WHITE' ? '(BLANK CARD)' : ''}
             </div>
             <div style={{ fontSize: '1.35rem', fontWeight: 900, marginTop: 4, letterSpacing: 0.4 }}>
-              {hideWord
-                ? '••••••••'
-                : view.myRole === 'MR_WHITE'
-                  ? '🤍 MR. WHITE (NO WORD!)'
-                  : view.myWord ?? '—'}
+              <DotMatrixText text={secretLabel} triggerKey={`${secretLabel}-${hideWord}`} />
             </div>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 3 }}>
               {view.myRole === 'MR_WHITE'
@@ -112,12 +117,7 @@ export function UndercoverBoard({ room, phase, gameView, myId }: UndercoverBoard
                 : 'Give a clever 1-sentence clue—not too obvious, not too sus.'}
             </div>
           </div>
-
-          <PillButton onClick={() => setHideWord((v) => !v)} style={{ padding: '7px 11px', fontSize: '0.76rem' }}>
-            {hideWord ? <Eye size={14} /> : <EyeOff size={14} />}
-            {hideWord ? 'Peek' : 'Hide'}
-          </PillButton>
-        </GlassCard>
+        </FlipSecretCard>
       )}
 
       <UndercoverClueCircle
@@ -184,12 +184,15 @@ export function UndercoverBoard({ room, phase, gameView, myId }: UndercoverBoard
                 if (canVote) socket.emit('game:action', { type: 'CAST_VOTE', targetId: p.id });
               }}
               style={{
+                position: 'relative',
                 padding: 13,
                 opacity: p.isAlive ? 1 : 0.55,
                 borderColor: isSelected ? 'var(--accent)' : isSpeaker ? '#16a34a' : 'var(--border-subtle)',
                 background: isSelected ? 'var(--accent-soft)' : 'var(--bg-card)',
               }}
             >
+              <TargetReticle active={canVote} locked={isSelected} />
+
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontWeight: 800, fontSize: '0.9rem' }}>
                   {nameOf(p.id)} {p.id === myId ? '(You)' : ''}

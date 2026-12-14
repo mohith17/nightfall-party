@@ -1,109 +1,94 @@
 import { useState } from 'react';
-import { motion } from 'framer-motion';
-import { Crown, Eye, EyeOff, HeartPulse, Search, Shield, Skull } from 'lucide-react';
+import { Crown, Eye, HeartPulse, Search, Skull, Sparkles, Users } from 'lucide-react';
 import { MafiaRole } from '@nightfall/shared';
+import { FlipSecretCard } from '../../../ui/effects/FlipSecretCard';
+import { DotMatrixText } from '../../../ui/effects/DotMatrixText';
+
+interface RoleRevealCardProps {
+  role: MafiaRole | 'CONDUCTOR' | string;
+}
 
 const ROLE_META: Record<
-  MafiaRole | 'CONDUCTOR',
-  { title: string; color: string; desc: string; icon: JSX.Element }
+  string,
+  { label: string; color: string; desc: string; icon: JSX.Element }
 > = {
   MAFIA: {
-    title: 'Mafia',
+    label: 'Mafia',
     color: '#fb7185',
     desc: 'Eliminate a town member each night. Blend in during daytime debates.',
-    icon: <Skull size={26} />,
+    icon: <Skull size={21} />,
   },
   DOCTOR: {
-    title: 'Doctor',
-    color: '#4ade80',
-    desc: 'Choose one person to protect from elimination every night.',
-    icon: <HeartPulse size={26} />,
+    label: 'Doctor',
+    color: '#34d399',
+    desc: 'Choose one person (including yourself) to protect from elimination every night.',
+    icon: <HeartPulse size={21} />,
   },
   DETECTIVE: {
-    title: 'Detective',
+    label: 'Detective',
     color: '#38bdf8',
     desc: 'Investigate one player each night to uncover if they are Mafia.',
-    icon: <Search size={26} />,
+    icon: <Search size={21} />,
   },
-  CIVILIAN: {
-    title: 'Civilian',
-    color: '#fbbf24',
-    desc: 'Listen closely to voice debates and vote out the Mafia.',
-    icon: <Shield size={26} />,
+  JESTER: {
+    label: 'Secret Jester',
+    color: '#f59e0b',
+    desc: 'Act suspicious and trick the town into voting you out to win instantly!',
+    icon: <Sparkles size={21} />,
   },
   CONDUCTOR: {
-    title: 'Game Conductor',
+    label: 'Game Conductor',
+    color: '#a78bfa',
+    desc: 'You narrate the round, pace phases, and whisper to night factions.',
+    icon: <Crown size={21} />,
+  },
+  CIVILIAN: {
+    label: 'Civilian',
     color: 'var(--accent)',
-    desc: 'You see all roles, control phase transitions, and whisper to night factions.',
-    icon: <Crown size={26} />,
+    desc: 'Observe voice clues, debate carefully, and vote out the Mafia.',
+    icon: <Users size={21} />,
   },
 };
 
-export function RoleRevealCard({ role }: { role: MafiaRole | 'CONDUCTOR' }) {
-  const [revealed, setRevealed] = useState(true);
-  const meta = ROLE_META[role];
+export function RoleRevealCard({ role }: RoleRevealCardProps) {
+  const [hidden, setHidden] = useState(false);
+  const meta = ROLE_META[role] ?? ROLE_META.CIVILIAN;
 
   return (
-    <motion.div
-      onClick={() => setRevealed((r) => !r)}
-      animate={{ rotateY: revealed ? 0 : 180 }}
-      transition={{ type: 'spring', stiffness: 260, damping: 22 }}
-      className="bloomm-card"
-      style={{
-        padding: '18px 22px',
-        cursor: 'pointer',
-        userSelect: 'none',
-        borderColor: revealed ? meta.color : 'var(--border-subtle)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 16,
-      }}
+    <FlipSecretCard
+      isHidden={hidden}
+      onToggleHide={() => setHidden((v) => !v)}
+      accentColor={meta.color}
+      backTitle="SECRET IDENTITY SEALED"
+      backSubtitle="Tap Peek to flip your role card"
     >
-      {revealed ? (
-        <>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <div
-              style={{
-                width: 48,
-                height: 48,
-                borderRadius: 16,
-                background: 'var(--bg-pill)',
-                color: meta.color,
-                display: 'grid',
-                placeItems: 'center',
-              }}
-            >
-              {meta.icon}
-            </div>
-            <div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 700 }}>
-                YOUR SECRET IDENTITY
-              </div>
-              <div style={{ fontSize: '1.2rem', fontWeight: 800, color: meta.color }}>{meta.title}</div>
-              <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: 2 }}>{meta.desc}</div>
-            </div>
-          </div>
-          <span className="bloomm-pill">
-            <EyeOff size={14} /> Hide
-          </span>
-        </>
-      ) : (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <div
           style={{
-            width: '100%',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            transform: 'rotateY(180deg)',
+            width: 44,
+            height: 44,
+            borderRadius: 14,
+            background: 'var(--bg-pill)',
+            color: meta.color,
+            display: 'grid',
+            placeItems: 'center',
+            flexShrink: 0,
           }}
         >
-          <span style={{ fontWeight: 700, color: 'var(--text-muted)' }}>Identity Hidden</span>
-          <span className="bloomm-pill">
-            <Eye size={14} /> Tap to Peek
-          </span>
+          {meta.icon ?? <Eye size={21} />}
         </div>
-      )}
-    </motion.div>
+        <div>
+          <div style={{ fontSize: '0.7rem', fontWeight: 800, color: 'var(--text-muted)', letterSpacing: 0.8 }}>
+            YOUR SECRET IDENTITY
+          </div>
+          <div style={{ fontSize: '1.3rem', fontWeight: 900, color: meta.color, marginTop: 1 }}>
+            <DotMatrixText text={meta.label} triggerKey={`${role}-${hidden}`} />
+          </div>
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
+            {meta.desc}
+          </div>
+        </div>
+      </div>
+    </FlipSecretCard>
   );
 }

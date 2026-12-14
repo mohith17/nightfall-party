@@ -15,6 +15,7 @@ import { socket } from '../../socket/socketClient';
 import { clearActiveRoom } from '../../socket/playerSession';
 import { THEME_LIST } from '../../ui/theme/themeRegistry';
 import { PillButton } from '../../ui/primitives/PillButton';
+import { DotMatrixText } from '../../ui/effects/DotMatrixText';
 
 interface LobbyHeaderBarProps {
   room: RoomState;
@@ -77,7 +78,7 @@ export function LobbyHeaderBar({ room, amIHost, onExitRoom }: LobbyHeaderBarProp
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
           <span style={{ fontSize: '1.65rem', fontWeight: 900, letterSpacing: 2 }}>
-            {room.code}
+            <DotMatrixText text={room.code} />
           </span>
           <PillButton
             onClick={() => void copyInvite()}
@@ -93,7 +94,6 @@ export function LobbyHeaderBar({ room, amIHost, onExitRoom }: LobbyHeaderBarProp
         ref={controlsRef}
         style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', position: 'relative', zIndex: 50 }}
       >
-        {/* Theme Dropdown */}
         <div style={{ position: 'relative' }}>
           <PillButton
             onClick={() => setOpenMenu((m) => (m === 'THEME' ? null : 'THEME'))}
@@ -164,7 +164,6 @@ export function LobbyHeaderBar({ room, amIHost, onExitRoom }: LobbyHeaderBarProp
           )}
         </div>
 
-        {/* Switch Game Dropdown */}
         <div style={{ position: 'relative' }}>
           <PillButton
             onClick={() => setOpenMenu((m) => (m === 'GAME' ? null : 'GAME'))}
@@ -241,7 +240,6 @@ export function LobbyHeaderBar({ room, amIHost, onExitRoom }: LobbyHeaderBarProp
           )}
         </div>
 
-        {/* Exit Room */}
         <PillButton
           onClick={() => {
             clearActiveRoom();

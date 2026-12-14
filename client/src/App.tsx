@@ -1,10 +1,15 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Player } from '@nightfall/shared';
 import { socket } from './socket/socketClient';
 import { useRoomSync } from './socket/useRoomSync';
 import { useVoiceRoom } from './voice/useVoiceRoom';
 import { useSystemAudioCue } from './audio/useSystemAudioCue';
 import { applyDocumentTheme } from './ui/theme/themeRegistry';
+import { useUiScale } from './ui/theme/useUiScale';
+import { AmbientParallax } from './ui/effects/AmbientParallax';
+import { CursorSpotlight } from './ui/effects/CursorSpotlight';
+import { RiftTransition } from './ui/effects/RiftTransition';
+import { ArenaLoader } from './ui/effects/ArenaLoader';
 import { HomePage } from './pages/HomePage';
 import { LobbyView } from './components/lobby/LobbyView';
 import { WaitingLoungeView } from './components/lobby/WaitingLoungeView';
@@ -30,6 +35,7 @@ const VibeDialBoard = lazy(() =>
 
 export function App() {
   const { payload, myId, error } = useRoomSync();
+  const { uiScale, cycleScale } = useUiScale();
   const [exitedRoomCode, setExitedRoomCode] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [vibeTrayOpen, setVibeTrayOpen] = useState(false);
@@ -56,7 +62,46 @@ export function App() {
     };
   }, [myId]);
 
-  const activePayload = payload && payload.room.code !== exitedRoomCode ? payload : null;
+  const livePayload = payload && payload.room.code !== exitedRoomCode ? payload : null;
+
+  // Compute live Rift trigger key
+  const liveMe = livePayload?.room.players.find((p) => p.id === myId);
+  const livePhaseName = livePayload?.phase?.phaseName ?? 'LOBBY';
+  const liveInWaitingLounge = Boolean(livePayload?.room.status === 'IN_GAME' && liveMe?.inWaitingLounge);
+  const liveShowLobbyView = Boolean(
+    livePayload &&
+      (livePayload.room.status === 'LOBBY' ||
+        (livePayload.room.status === 'IN_GAME' &&
+          livePhaseName === 'GAME_OVER' &&
+          liveMe?.readyInLobby === true))
+  );
+  const liveViewMode = !livePayload
+    ? 'home'
+    : liveInWaitingLounge
+      ? 'lounge'
+      : liveShowLobbyView
+        ? 'lobby'
+        : 'game';
+
+  const riftTrigger = `${livePayload?.room.code ?? 'home'}:${liveViewMode}:${
+    liveShowLobbyView ? `${livePayload?.room.theme}:${livePayload?.room.gameId}` : 'locked'
+  }`;
+
+  // Hold the previous screen visible while Stage 1 black pixels drop, then swap under 100% black
+  const [committedTrigger, setCommittedTrigger] = useState<string>(riftTrigger);
+  const frozenPayloadRef = useRef<typeof livePayload>(livePayload);
+  const latestTriggerRef = useRef<string>(riftTrigger);
+  latestTriggerRef.current = riftTrigger;
+
+  if (riftTrigger === committedTrigger) {
+    frozenPayloadRef.current = livePayload;
+  }
+
+  const handleRiftBlackout = useCallback(() => {
+    setCommittedTrigger(latestTriggerRef.current);
+  }, []);
+
+  const activePayload = riftTrigger === committedTrigger ? livePayload : frozenPayloadRef.current;
 
   const activeTheme = activePayload?.room.theme ?? 'pastel-cream';
   useEffect(() => {
@@ -140,11 +185,19 @@ export function App() {
     setChaosModalOpen(false);
     setAudioKitOpen(false);
     setInspectedPlayerId(null);
-    if (activePayload) setExitedRoomCode(activePayload.room.code);
+    if (livePayload) setExitedRoomCode(livePayload.room.code);
   };
 
   return (
     <>
+      <AmbientParallax
+        theme={activeTheme}
+        phaseName={phaseName}
+        inGame={Boolean(activePayload && !showLobbyView)}
+      />
+      <CursorSpotlight />
+      <RiftTransition triggerKey={riftTrigger} onBlackout={handleRiftBlackout} />
+
       {error && (
         <div
           className="bloomm-pill"
@@ -163,182 +216,180 @@ export function App() {
         </div>
       )}
 
-      {!activePayload ? (
-        <HomePage />
-      ) : (
-        <div style={{ paddingBottom: 'calc(138px + env(safe-area-inset-bottom))' }}>
-          <FaceOffCamStrip
-            players={activePayload.room.players}
-            myId={myId}
-            videoTrackMap={voice.videoTrackMap}
-            speakingIds={voice.speakingIds}
-            hotSeatPlayerId={hotSeatPlayerId}
-            isNightPhase={isNightPhase}
-          />
-
-          {isInWaitingLounge ? (
-            <WaitingLoungeView
-              room={activePayload.room}
-              phase={activePayload.phase}
+      <div style={{ position: 'relative', zIndex: 2 }}>
+        {!activePayload ? (
+          <HomePage />
+        ) : (
+          <div style={{ paddingBottom: 'calc(146px + env(safe-area-inset-bottom))' }}>
+            <FaceOffCamStrip
+              players={activePayload.room.players}
               myId={myId}
-              onExitRoom={handleExitRoom}
+              videoTrackMap={voice.videoTrackMap}
+              speakingIds={voice.speakingIds}
+              hotSeatPlayerId={hotSeatPlayerId}
+              isNightPhase={isNightPhase}
             />
-          ) : !showLobbyView && activePayload.phase ? (
-            <Suspense
-              fallback={
-                <div style={{ padding: 36, textAlign: 'center', fontWeight: 800, color: 'var(--text-muted)' }}>
-                  Loading Arena...
-                </div>
+
+            {isInWaitingLounge ? (
+              <WaitingLoungeView
+                room={activePayload.room}
+                phase={activePayload.phase}
+                myId={myId}
+                onExitRoom={handleExitRoom}
+              />
+            ) : !showLobbyView && activePayload.phase ? (
+              <Suspense fallback={<ArenaLoader stage="SYNCING" label="Entering Arena..." />}>
+                {activePayload.room.gameId === 'undercover' ? (
+                  <UndercoverBoard
+                    room={activePayload.room}
+                    phase={activePayload.phase}
+                    gameView={activePayload.gameView}
+                    myId={myId}
+                  />
+                ) : activePayload.room.gameId === 'avalon' ? (
+                  <AvalonBoard
+                    room={activePayload.room}
+                    phase={activePayload.phase}
+                    gameView={activePayload.gameView}
+                    myId={myId}
+                  />
+                ) : activePayload.room.gameId === 'wavelength' ? (
+                  <VibeDialBoard
+                    room={activePayload.room}
+                    phase={activePayload.phase}
+                    gameView={activePayload.gameView}
+                    myId={myId}
+                  />
+                ) : (
+                  <MafiaBoard
+                    room={activePayload.room}
+                    phase={activePayload.phase}
+                    gameView={activePayload.gameView}
+                    myId={myId}
+                  />
+                )}
+              </Suspense>
+            ) : (
+              <LobbyView
+                room={activePayload.room}
+                myId={myId}
+                mySpeaking={voice.isSpeaking}
+                activeMutator={chaosState.activeMutator}
+                onOpenChaosModal={() => setChaosModalOpen(true)}
+                onExitRoom={handleExitRoom}
+              />
+            )}
+
+            <PartyOverlay
+              gameId={activePayload.room.gameId}
+              players={activePayload.room.players}
+              myId={myId}
+              isInGame={!showLobbyView && !isInWaitingLounge}
+              phaseName={phaseName}
+              myRole={gameViewObj.myRole ?? 'CIVILIAN'}
+              isAlive={gameViewObj.isAlive ?? true}
+              isGhost={Boolean(myPermissions?.isGhostChannel)}
+              party={partyState}
+              chaos={chaosState}
+              chaosModalOpen={chaosModalOpen}
+              onCloseChaosModal={() => setChaosModalOpen(false)}
+              vibeTrayOpen={vibeTrayOpen}
+              onCloseVibeTray={() => setVibeTrayOpen(false)}
+            />
+
+            <VoiceDock
+              roomCode={activePayload.room.code}
+              isLobby={showLobbyView}
+              players={activePayload.room.players}
+              myId={myId}
+              connectedVoiceIds={voice.connectedVoiceIds}
+              speakingIds={voice.speakingIds}
+              phaseLabel={
+                isInWaitingLounge
+                  ? 'WAITING LOUNGE'
+                  : showLobbyView
+                    ? 'LOBBY VOICE'
+                    : activePayload.phase
+                      ? activePayload.phase.phaseName.replaceAll('_', ' ')
+                      : 'LOBBY VOICE'
               }
-            >
-              {activePayload.room.gameId === 'undercover' ? (
-                <UndercoverBoard
-                  room={activePayload.room}
-                  phase={activePayload.phase}
-                  gameView={activePayload.gameView}
-                  myId={myId}
-                />
-              ) : activePayload.room.gameId === 'avalon' ? (
-                <AvalonBoard
-                  room={activePayload.room}
-                  phase={activePayload.phase}
-                  gameView={activePayload.gameView}
-                  myId={myId}
-                />
-              ) : activePayload.room.gameId === 'wavelength' ? (
-                <VibeDialBoard
-                  room={activePayload.room}
-                  phase={activePayload.phase}
-                  gameView={activePayload.gameView}
-                  myId={myId}
-                />
-              ) : (
-                <MafiaBoard
-                  room={activePayload.room}
-                  phase={activePayload.phase}
-                  gameView={activePayload.gameView}
-                  myId={myId}
-                />
-              )}
-            </Suspense>
-          ) : (
-            <LobbyView
-              room={activePayload.room}
-              myId={myId}
-              mySpeaking={voice.isSpeaking}
-              activeMutator={chaosState.activeMutator}
-              onOpenChaosModal={() => setChaosModalOpen(true)}
-              onExitRoom={handleExitRoom}
+              isDeafenedByPhase={isDeafenedByPhase}
+              isNightPhase={isNightPhase}
+              isMuted={voice.isMuted}
+              isCamOn={voice.isCamOn}
+              isSpeaking={voice.isSpeaking}
+              voiceNote={voice.voiceNote}
+              sfuConnected={voice.sfuConnected}
+              isReconnectingVoice={voice.isReconnectingVoice}
+              unreadChatCount={unreadChatCount}
+              chatOpen={chatOpen}
+              vibesOpen={vibeTrayOpen}
+              uiScale={uiScale}
+              onCycleUiScale={cycleScale}
+              onInspectPlayerVoice={(player) => setInspectedPlayerId(player.id)}
+              onOpenAudioKit={() => setAudioKitOpen(true)}
+              onToggleMute={voice.toggleMute}
+              onToggleCam={voice.toggleCam}
+              onReconnectVoice={voice.reconnectVoice}
+              onToggleChat={() => {
+                setVibeTrayOpen(false);
+                setChatOpen((v) => !v);
+              }}
+              onToggleVibes={() => {
+                setChatOpen(false);
+                setVibeTrayOpen((v) => !v);
+              }}
             />
-          )}
 
-          <PartyOverlay
-            gameId={activePayload.room.gameId}
-            players={activePayload.room.players}
-            myId={myId}
-            isInGame={!showLobbyView && !isInWaitingLounge}
-            phaseName={phaseName}
-            myRole={gameViewObj.myRole ?? 'CIVILIAN'}
-            isAlive={gameViewObj.isAlive ?? true}
-            isGhost={Boolean(myPermissions?.isGhostChannel)}
-            party={partyState}
-            chaos={chaosState}
-            chaosModalOpen={chaosModalOpen}
-            onCloseChaosModal={() => setChaosModalOpen(false)}
-            vibeTrayOpen={vibeTrayOpen}
-            onCloseVibeTray={() => setVibeTrayOpen(false)}
-          />
+            <AudioKitModal
+              open={audioKitOpen}
+              onClose={() => setAudioKitOpen(false)}
+              players={activePayload.room.players}
+              myId={myId}
+              inputDevices={voice.inputDevices}
+              outputDevices={voice.outputDevices}
+              selectedInputId={voice.selectedInputId}
+              selectedOutputId={voice.selectedOutputId}
+              peerVolumes={voice.peerVolumes}
+              dspOptions={voice.dspOptions}
+              isTestingAudio={voice.isTestingAudio}
+              isReconnectingVoice={voice.isReconnectingVoice}
+              onSelectInput={(id) => void voice.selectInputDevice(id)}
+              onSelectOutput={(id) => void voice.selectOutputDevice(id)}
+              onChangePeerVolume={voice.setPeerVolume}
+              onChangeDsp={voice.setDspOptions}
+              onToggleTestAudio={() => void voice.toggleTestAudio()}
+              onReconnectVoice={voice.reconnectVoice}
+            />
 
-          <VoiceDock
-            roomCode={activePayload.room.code}
-            isLobby={showLobbyView}
-            players={activePayload.room.players}
-            myId={myId}
-            connectedVoiceIds={voice.connectedVoiceIds}
-            speakingIds={voice.speakingIds}
-            phaseLabel={
-              isInWaitingLounge
-                ? 'WAITING LOUNGE'
-                : showLobbyView
-                  ? 'LOBBY VOICE'
-                  : activePayload.phase
-                    ? activePayload.phase.phaseName.replaceAll('_', ' ')
-                    : 'LOBBY VOICE'
-            }
-            isDeafenedByPhase={isDeafenedByPhase}
-            isNightPhase={isNightPhase}
-            isMuted={voice.isMuted}
-            isCamOn={voice.isCamOn}
-            isSpeaking={voice.isSpeaking}
-            voiceNote={voice.voiceNote}
-            sfuConnected={voice.sfuConnected}
-            isReconnectingVoice={voice.isReconnectingVoice}
-            unreadChatCount={unreadChatCount}
-            chatOpen={chatOpen}
-            vibesOpen={vibeTrayOpen}
-            onInspectPlayerVoice={(player) => setInspectedPlayerId(player.id)}
-            onOpenAudioKit={() => setAudioKitOpen(true)}
-            onToggleMute={voice.toggleMute}
-            onToggleCam={voice.toggleCam}
-            onReconnectVoice={voice.reconnectVoice}
-            onToggleChat={() => {
-              setVibeTrayOpen(false);
-              setChatOpen((v) => !v);
-            }}
-            onToggleVibes={() => {
-              setChatOpen(false);
-              setVibeTrayOpen((v) => !v);
-            }}
-          />
+            <VoiceHealthModal
+              targetPlayer={inspectedPlayer}
+              myId={myId}
+              inLiveKit={inspectedPlayer ? voice.connectedVoiceIds.includes(inspectedPlayer.id) : false}
+              peerVolume={inspectedPlayer ? (voice.peerVolumes[inspectedPlayer.id] ?? 100) : 100}
+              onChangePeerVolume={(v) => {
+                if (inspectedPlayer) voice.setPeerVolume(inspectedPlayer.id, v);
+              }}
+              onClose={() => setInspectedPlayerId(null)}
+              onResyncVoice={voice.reconnectVoice}
+              onUnlockAudio={voice.unlockAudioPlayback}
+              onOpenAudioKit={() => setAudioKitOpen(true)}
+            />
 
-          <AudioKitModal
-            open={audioKitOpen}
-            onClose={() => setAudioKitOpen(false)}
-            players={activePayload.room.players}
-            myId={myId}
-            inputDevices={voice.inputDevices}
-            outputDevices={voice.outputDevices}
-            selectedInputId={voice.selectedInputId}
-            selectedOutputId={voice.selectedOutputId}
-            peerVolumes={voice.peerVolumes}
-            dspOptions={voice.dspOptions}
-            isTestingAudio={voice.isTestingAudio}
-            isReconnectingVoice={voice.isReconnectingVoice}
-            onSelectInput={(id) => void voice.selectInputDevice(id)}
-            onSelectOutput={(id) => void voice.selectOutputDevice(id)}
-            onChangePeerVolume={voice.setPeerVolume}
-            onChangeDsp={voice.setDspOptions}
-            onToggleTestAudio={() => void voice.toggleTestAudio()}
-            onReconnectVoice={voice.reconnectVoice}
-          />
-
-          <VoiceHealthModal
-            targetPlayer={inspectedPlayer}
-            myId={myId}
-            inLiveKit={inspectedPlayer ? voice.connectedVoiceIds.includes(inspectedPlayer.id) : false}
-            peerVolume={inspectedPlayer ? (voice.peerVolumes[inspectedPlayer.id] ?? 100) : 100}
-            onChangePeerVolume={(v) => {
-              if (inspectedPlayer) voice.setPeerVolume(inspectedPlayer.id, v);
-            }}
-            onClose={() => setInspectedPlayerId(null)}
-            onResyncVoice={voice.reconnectVoice}
-            onUnlockAudio={voice.unlockAudioPlayback}
-            onOpenAudioKit={() => setAudioKitOpen(true)}
-          />
-
-          <ChatAndPollDrawer
-            players={activePayload.room.players}
-            myId={myId}
-            myRole={gameViewObj.myRole}
-            isAlive={gameViewObj.isAlive}
-            phaseName={showLobbyView ? 'LOBBY' : phaseName}
-            chat={activePayload.chat}
-            poll={activePayload.poll}
-            isOpen={chatOpen}
-            onClose={() => setChatOpen(false)}
-          />
-        </div>
-      )}
+            <ChatAndPollDrawer
+              players={activePayload.room.players}
+              myId={myId}
+              myRole={gameViewObj.myRole}
+              isAlive={gameViewObj.isAlive}
+              phaseName={showLobbyView ? 'LOBBY' : phaseName}
+              chat={activePayload.chat}
+              poll={activePayload.poll}
+              isOpen={chatOpen}
+              onClose={() => setChatOpen(false)}
+            />
+          </div>
+        )}
+      </div>
     </>
   );
 }

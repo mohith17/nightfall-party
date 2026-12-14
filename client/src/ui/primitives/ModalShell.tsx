@@ -1,23 +1,20 @@
 import { ReactNode } from 'react';
-import { AnimatePresence, motion, MotionStyle } from 'framer-motion';
-import { SPRING_GENTLE } from '../motion/presets';
+import { AnimatePresence, motion } from 'framer-motion';
 
 interface ModalShellProps {
   open: boolean;
-  onClose?: () => void;
+  onClose: () => void;
   maxWidth?: number;
   zIndex?: number;
   children: ReactNode;
-  contentStyle?: MotionStyle;
 }
 
 export function ModalShell({
   open,
   onClose,
-  maxWidth = 480,
-  zIndex = 80,
+  maxWidth = 460,
+  zIndex = 85,
   children,
-  contentStyle,
 }: ModalShellProps) {
   return (
     <AnimatePresence>
@@ -30,30 +27,31 @@ export function ModalShell({
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(15, 23, 42, 0.62)',
-            backdropFilter: 'blur(5px)',
+            background: 'rgba(10, 12, 20, 0.56)',
+            backdropFilter: 'blur(6px)',
+            WebkitBackdropFilter: 'blur(6px)',
             display: 'grid',
             placeItems: 'center',
-            padding: 16,
+            padding: 14,
             zIndex,
           }}
         >
           <motion.div
-            initial={{ y: 24, scale: 0.95, opacity: 0 }}
-            animate={{ y: 0, scale: 1, opacity: 1 }}
-            exit={{ y: 16, scale: 0.96, opacity: 0 }}
-            transition={SPRING_GENTLE}
+            initial={{ scale: 0.94, y: 12, opacity: 0 }}
+            animate={{ scale: 1, y: 0, opacity: 1 }}
+            exit={{ scale: 0.95, y: 10, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 320, damping: 26 }}
             onClick={(e) => e.stopPropagation()}
             className="bloomm-card"
             style={{
               width: '100%',
               maxWidth,
-              padding: 22,
-              display: 'grid',
-              gap: 14,
-              maxHeight: '84vh',
+              maxHeight: '88dvh',
               overflowY: 'auto',
-              ...contentStyle,
+              padding: '18px 20px',
+              display: 'grid',
+              gap: 12,
+              boxShadow: '0 22px 50px rgba(0, 0, 0, 0.35)',
             }}
           >
             {children}

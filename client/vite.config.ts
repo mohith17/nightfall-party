@@ -13,6 +13,7 @@ export default defineConfig({
         manualChunks(id) {
           if (!id.includes('node_modules')) return;
           if (id.includes('livekit-client')) return 'vendor-livekit';
+          if (id.includes('three')) return 'vendor-three';
           if (id.includes('framer-motion')) return 'vendor-motion';
           if (id.includes('lucide-react')) return 'vendor-icons';
           if (

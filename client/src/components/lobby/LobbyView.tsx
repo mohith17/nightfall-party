@@ -49,7 +49,7 @@ export function LobbyView({
           : 'Start Nightfall';
 
   return (
-    <div style={{ maxWidth: 680, margin: '0 auto', padding: '16px 14px', display: 'grid', gap: 12 }}>
+    <div style={{ maxWidth: 860, margin: '0 auto', padding: '20px 16px', display: 'grid', gap: 14 }}>
       <LobbyHeaderBar
         room={room}
         amIHost={amIHost}
@@ -60,7 +60,7 @@ export function LobbyView({
       {pendingReturn.length > 0 && (
         <GlassCard
           style={{
-            padding: '12px 16px',
+            padding: '13px 18px',
             borderColor: '#f59e0b',
             background: 'rgba(245, 158, 11, 0.14)',
             display: 'flex',
@@ -70,17 +70,17 @@ export function LobbyView({
             gap: 8,
           }}
         >
-          <span style={{ fontSize: '0.8rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Clock size={14} color="#d97706" />
+          <span style={{ fontSize: '0.84rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Clock size={15} color="#d97706" />
             Waiting for {pendingReturn.map((p) => p.name).join(', ')} to return from post-game...
           </span>
 
           {amIHost && (
             <PillButton
               onClick={() => socket.emit('room:bringAllToLobby')}
-              style={{ padding: '5px 11px', fontSize: '0.74rem', fontWeight: 800, borderColor: '#d97706' }}
+              style={{ padding: '6px 12px', fontSize: '0.78rem', fontWeight: 800, borderColor: '#d97706' }}
             >
-              <Users size={13} /> Bring All
+              <Users size={14} /> Bring All
             </PillButton>
           )}
         </GlassCard>
@@ -88,61 +88,55 @@ export function LobbyView({
 
       <GlassCard
         style={{
-          padding: '14px 18px',
+          padding: '16px 20px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: 10,
+          gap: 12,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <PillButton
             active={room.conductorMode === 'SYSTEM'}
             disabled={!amIHost}
             onClick={() => socket.emit('room:updateSettings', { conductorMode: 'SYSTEM' })}
-            style={{ padding: '6px 11px', fontSize: '0.75rem' }}
           >
-            <Bot size={13} /> System Auto
+            <Bot size={15} /> System Auto
           </PillButton>
 
           <PillButton
             active={room.conductorMode === 'HUMAN'}
             disabled={!amIHost}
             onClick={() => socket.emit('room:updateSettings', { conductorMode: 'HUMAN' })}
-            style={{ padding: '6px 11px', fontSize: '0.75rem' }}
           >
-            <UserCheck size={13} /> Human Host
+            <UserCheck size={15} /> Human Host
           </PillButton>
 
           {room.conductorMode === 'HUMAN' && (
             <PillButton
               onClick={() => socket.emit('room:claimConductor')}
               style={{
-                padding: '6px 11px',
-                fontSize: '0.74rem',
                 fontWeight: 800,
                 borderColor: 'var(--accent)',
                 color: 'var(--accent)',
               }}
             >
-              <Crown size={13} /> {me?.isConductor ? 'Conductor' : 'Claim Crown'}
+              <Crown size={15} /> {me?.isConductor ? 'Conductor' : 'Claim Crown'}
             </PillButton>
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginLeft: 'auto', flexWrap: 'wrap' }}>
           {isMafia && (
             <PillButton
               active={activeMutator !== 'NONE'}
               onClick={onOpenChaosModal}
               style={{
-                padding: '7px 12px',
-                fontSize: '0.76rem',
                 color: activeMutator !== 'NONE' ? 'var(--accent)' : 'var(--text-primary)',
               }}
             >
-              <Zap size={13} /> {CHAOS_LABELS[activeMutator]}
+              <Zap size={15} /> {CHAOS_LABELS[activeMutator]}
             </PillButton>
           )}
 
@@ -151,12 +145,12 @@ export function LobbyView({
               variant="primary"
               disabled={!canStart}
               onClick={() => socket.emit('game:start')}
-              style={{ padding: '8px 16px', fontSize: '0.82rem', opacity: canStart ? 1 : 0.5 }}
+              style={{ opacity: canStart ? 1 : 0.5 }}
             >
-              <Play size={14} /> {startLabel}
+              <Play size={15} /> {startLabel}
             </PillButton>
           ) : (
-            <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+            <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-muted)' }}>
               {canStart ? 'Waiting for host...' : 'Waiting for players to return...'}
             </span>
           )}
@@ -173,7 +167,7 @@ export function LobbyView({
         mySpeaking={mySpeaking}
       />
 
-      <div style={{ textAlign: 'center', fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+      <div style={{ textAlign: 'center', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
         Minimum 4 players to start · Up to {room.maxPlayers} players can join using code <strong>{room.code}</strong>
       </div>
     </div>
