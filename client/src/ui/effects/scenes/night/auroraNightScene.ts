@@ -588,7 +588,8 @@ export function drawAuroraNightScene({
     },
   ];
 
-  const colStep = w < 480 ? 2 : 1.5;
+// Wider overlapping aurora ribbons cut per-frame gradient allocations by ~70% while looking silkier
+  const colStep = w < 480 ? 6 : 5;
   for (let c = 0; c < curtains.length; c++) {
     const rib = curtains[c];
     for (let x = 0; x < w; x += colStep) {
@@ -624,13 +625,13 @@ export function drawAuroraNightScene({
       rayGrad.addColorStop(1, `rgba(${rib.topCol[0]}, ${rib.topCol[1]}, ${rib.topCol[2]}, 0)`);
 
       ctx.fillStyle = rayGrad;
-      ctx.fillRect(x + solarWind * (0.25 + c * 0.14), topY, colStep + 0.4, bottomY - topY);
+      ctx.fillRect(x + solarWind * (0.25 + c * 0.14), topY, colStep + 1.2, bottomY - topY);
     }
   }
 
-  // 6. Glassy Vertical Aurora Reflections Across the Frozen Ice Lake (No Horizontal Scanlines!)
+  // 6. Glassy Vertical Aurora Reflections Across the Frozen Ice Lake
   const iceTop = h * 0.54;
-  const reflCols = w < 480 ? 48 : 88;
+  const reflCols = w < 480 ? 26 : 44;
   for (let r = 0; r < reflCols; r++) {
     const u = (r + 0.5) / reflCols;
     const rx = w * (0.14 + u * 0.72) + Math.sin(timeSec * 0.9 + r * 0.7) * 6 + solarWind * 0.35;
@@ -645,7 +646,7 @@ export function drawAuroraNightScene({
     rGrad.addColorStop(1, 'rgba(52, 211, 153, 0)');
 
     ctx.fillStyle = rGrad;
-    ctx.fillRect(rx - 3, iceTop, 6, reflLen);
+    ctx.fillRect(rx - 5, iceTop, 10, reflLen);
   }
 
   // 7. Interactive Diamond-Dust Ice Crystals Swirling Near Cursor

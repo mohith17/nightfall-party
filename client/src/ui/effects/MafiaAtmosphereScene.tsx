@@ -61,36 +61,54 @@ export function MafiaAtmosphereScene({ theme }: MafiaAtmosphereSceneProps) {
     if (!mainCtx) return;
 
     const engineMain = new PixelMatrixEngine();
+    const prefersReducedMotion =
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
     let w = window.innerWidth;
     let h = window.innerHeight;
-    const resize = () => {
+    let resizeTimer = 0;
+
+    const applySize = () => {
       w = window.innerWidth;
       h = window.innerHeight;
       mainCanvas.width = w;
       mainCanvas.height = h;
+      engineMain.renderFrame(
+        mainCtx,
+        w,
+        h,
+        0,
+        pointerRef.current,
+        currentScene.renderStyle,
+        currentScene.draw
+      );
     };
-    resize();
-    window.addEventListener('resize', resize);
+
+    // Debounce window resizes so heavy scene backdrops are never rebuilt mid-drag
+    const onResize = () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(applySize, 150);
+    };
+
+    applySize();
+    window.addEventListener('resize', onResize);
+
+    // If user prefers reduced motion, keep the single crisp static frame and skip the loop
+    if (prefersReducedMotion) {
+      return () => {
+        window.clearTimeout(resizeTimer);
+        window.removeEventListener('resize', onResize);
+      };
+    }
 
     let raf = 0;
     let lastFrame = 0;
     const start = performance.now();
-
-    // Render the first frame immediately on scene swap so zero stale pixels appear behind blackout
-    engineMain.renderFrame(
-      mainCtx,
-      w,
-      h,
-      0,
-      pointerRef.current,
-      currentScene.renderStyle,
-      currentScene.draw
-    );
+    // Cap ambient background to 30 FPS (33ms) — cuts CPU/GPU load in half while staying smooth
+    const frameInterval = 33;
 
     const loop = (now: number) => {
-      const interval = currentScene.renderStyle === 'scenic' ? 16 : 32;
-      if (now - lastFrame >= interval) {
+      if (!document.hidden && now - lastFrame >= frameInterval) {
         lastFrame = now;
         const elapsed = (now - start) / 1000;
         engineMain.renderFrame(
@@ -109,7 +127,8 @@ export function MafiaAtmosphereScene({ theme }: MafiaAtmosphereSceneProps) {
     raf = requestAnimationFrame(loop);
     return () => {
       cancelAnimationFrame(raf);
-      window.removeEventListener('resize', resize);
+      window.clearTimeout(resizeTimer);
+      window.removeEventListener('resize', onResize);
     };
   }, [currentScene]);
 
@@ -129,22 +148,13 @@ export function MafiaAtmosphereScene({ theme }: MafiaAtmosphereSceneProps) {
     >
       <canvas
         ref={canvasMainRef}
-        style={{
-          position: 'absolute',
-          inset: 0,
-          width: '100%',
-          height: '100%',
-        }}
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
       />
-
       <div
         style={{
           position: 'absolute',
           inset: 0,
-          background:
-            activeTime === 'morning'
-              ? 'rgba(12, 16, 28, 0.05)'
-              : 'rgba(6, 10, 20, 0.1)',
+          background: activeTime === 'morning' ? 'rgba(12, 16, 28, 0.05)' : 'rgba(6, 10, 20, 0.1)',
           transition: 'background 0.4s ease',
         }}
       />

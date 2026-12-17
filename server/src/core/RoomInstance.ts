@@ -18,6 +18,14 @@ import { AsyncRoomQueue } from './AsyncRoomQueue.js';
 import { computeRoomVoiceMatrix } from './RoomVoiceMatrix.js';
 import { RoomChatAndPollManager } from './RoomChatAndPollManager.js';
 import { RoomPartyManager } from './RoomPartyManager.js';
+import {
+  createInitialRoomState,
+  CreateRoomOptions,
+  emitPersonalizedRoomSync,
+  GAME_LABELS,
+  getAlivePlayerIds,
+  syncHostShieldToEngine,
+} from './RoomLifecycleHelper.js';
 
 export class RoomInstance {
   public readonly queue = new AsyncRoomQueue();
@@ -39,57 +47,17 @@ export class RoomInstance {
     private readonly onVoiceMatrixChanged?: (
       roomCode: string,
       matrix: Record<string, VoicePermissions>
-    ) => void
+    ) => void,
+    options: CreateRoomOptions = {}
   ) {
     this.engine = initialEngine;
-    this.state = {
-      code,
-      gameId: initialEngine.gameId,
-      theme: 'pastel-cream',
-      conductorMode: 'SYSTEM',
-      status: 'LOBBY',
-      players: [{ ...host, inWaitingLounge: false, readyInLobby: true, voiceHealth: 'CONNECTING' }],
-      maxPlayers: initialEngine.maxPlayers,
-      mafiaSettings: {
-        mafiaCount: 1,
-        doctorCount: 1,
-        detectiveCount: 1,
-        debateSeconds: 90,
-        nightSeconds: 25,
-      },
-    };
-  }
-
-  private syncEngineHostShield(): void {
-    if (!this.gameState) return;
-    const host = this.state.players.find((p) => p.isHost && p.name.trim().toLowerCase() === 'mohh');
-    (this.engine as { syncProtectedHost?: (s: unknown, id: string | null) => void })
-      .syncProtectedHost?.(this.gameState, host ? host.id : null);
-  }
-
-  private getAlivePlayerIds(): string[] {
-    if (!this.gameState) {
-      return this.state.players.filter((p) => !p.inWaitingLounge).map((p) => p.id);
-    }
-    return this.state.players
-      .filter((p) => {
-        if (p.inWaitingLounge) return false;
-        const view = this.engine.sanitizeForPlayer(this.gameState, p.id) as {
-          isAlive?: boolean;
-          myRole?: string;
-        } | null;
-        return Boolean((view?.isAlive ?? true) && view?.myRole !== 'CONDUCTOR');
-      })
-      .map((p) => p.id);
+    this.state = createInitialRoomState(code, host, initialEngine, options);
   }
 
   getVoiceMatrix(): Record<string, VoicePermissions> {
     const phaseName = this.gameState ? this.engine.getPhaseSnapshot(this.gameState).phaseName : 'LOBBY';
-    const spotlightId = this.party.getSpotlightPlayerId(
-      this.state.status === 'IN_GAME',
-      phaseName,
-      this.getAlivePlayerIds()
-    );
+    const aliveIds = getAlivePlayerIds(this.state.players, this.engine, this.gameState);
+    const spotlightId = this.party.getSpotlightPlayerId(this.state.status === 'IN_GAME', phaseName, aliveIds);
     return computeRoomVoiceMatrix(this.state.status, this.state.players, this.engine, this.gameState, spotlightId);
   }
 
@@ -101,23 +69,26 @@ export class RoomInstance {
       if (this.state.players.length > nextEngine.maxPlayers) {
         this.io
           .to(requesterId)
-          .emit(
-            'room:error',
-            `Cannot switch: room has ${this.state.players.length} players (max ${nextEngine.maxPlayers} for this mode).`
-          );
+          .emit('room:error', `Cannot switch: room has ${this.state.players.length} players (max ${nextEngine.maxPlayers}).`);
         return;
       }
       this.engine = nextEngine;
       this.state.gameId = nextEngine.gameId;
       this.state.maxPlayers = nextEngine.maxPlayers;
       if (nextGameId !== 'mafia') this.party.chaosMutator = 'NONE';
-      const labels: Record<string, string> = {
-        mafia: 'Nightfall: Mafia',
-        undercover: 'Undercover: Word Bluff',
-        avalon: 'Secret Council',
-        wavelength: 'Vibe Dial',
-      };
-      this.chatAndPolls.pushSystemMessage('🎮 Arena', `Host switched the lobby game to ${labels[nextGameId] ?? nextGameId}.`);
+      this.chatAndPolls.pushSystemMessage('🎮 AfterHours', `Host switched the lobby game to ${GAME_LABELS[nextGameId] ?? nextGameId}.`);
+      this.broadcastSync(false);
+    });
+  }
+
+  async setPublic(requesterId: string, isPublic: boolean): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (!this.state.players.some((p) => p.id === requesterId && p.isHost)) return;
+      this.state.isPublic = isPublic;
+      this.chatAndPolls.pushSystemMessage(
+        '🌐 Visibility',
+        isPublic ? 'Room is now PUBLIC on the Live Hub!' : 'Room is now PRIVATE (invite code only).'
+      );
       this.broadcastSync(false);
     });
   }
@@ -158,12 +129,10 @@ export class RoomInstance {
         this.clearDisconnectTimer(player.id);
         existing.isConnected = true;
         existing.name = cleanName;
-        if (this.state.status === 'IN_GAME' && this.gameState) {
-          const leftEarlier = (this.engine as { hasParticipantLeft?: (s: unknown, id: string) => boolean })
-            .hasParticipantLeft?.(this.gameState, player.id);
-          if (leftEarlier) existing.inWaitingLounge = true;
+        if (this.state.status === 'IN_GAME' && this.gameState && this.engine.hasParticipantLeft?.(this.gameState, player.id)) {
+          existing.inWaitingLounge = true;
         }
-        this.syncEngineHostShield();
+        syncHostShieldToEngine(this.state.players, this.engine, this.gameState);
         this.broadcastSync(true);
         return;
       }
@@ -231,13 +200,18 @@ export class RoomInstance {
       }
       if (removed.isHost) {
         this.state.players[0].isHost = true;
-        this.syncEngineHostShield();
+        syncHostShieldToEngine(this.state.players, this.engine, this.gameState);
       }
       if (this.state.status === 'IN_GAME' && this.gameState) {
-        (this.engine as { onPlayerLeave?: (s: unknown, id: string) => void })
-          .onPlayerLeave?.(this.gameState, playerId);
-        if (this.engine.getPhaseSnapshot(this.gameState).phaseName === 'GAME_OVER' && this.phaseTimer) {
-          clearTimeout(this.phaseTimer);
+        if (removed.isConductor) {
+          this.state.conductorMode = 'SYSTEM';
+          this.chatAndPolls.pushSystemMessage('⚡ AfterHours', 'Conductor disconnected — System Auto resumed phase timers.');
+        }
+        this.engine.onPlayerLeave?.(this.gameState, playerId);
+        if (this.engine.getPhaseSnapshot(this.gameState).phaseName === 'GAME_OVER') {
+          if (this.phaseTimer) clearTimeout(this.phaseTimer);
+        } else {
+          this.schedulePhaseTimer();
         }
         this.finalizeLobbyReturnIfAllReady();
       }
@@ -254,7 +228,7 @@ export class RoomInstance {
       if (!currentHost || !nextHost) return;
       currentHost.isHost = false;
       nextHost.isHost = true;
-      this.syncEngineHostShield();
+      syncHostShieldToEngine(this.state.players, this.engine, this.gameState);
       this.broadcastSync(false);
     });
   }
@@ -274,7 +248,7 @@ export class RoomInstance {
     this.party.removePlayer(targetId);
     if (this.state.players.length > 0 && !this.state.players.some((p) => p.isHost)) {
       this.state.players[0].isHost = true;
-      this.syncEngineHostShield();
+      syncHostShieldToEngine(this.state.players, this.engine, this.gameState);
     }
     this.io.to(targetId).emit('room:kicked', reason);
   }
@@ -500,11 +474,15 @@ export class RoomInstance {
       this.lastPhaseName = '';
       this.party.resetForNewMatch();
       this.gameState = await this.engine.initGame(activeIds, conductorId, this.state.mafiaSettings);
-      (this.engine as { syncPlayerNames?: (s: unknown, names: Record<string, string>) => void })
-        .syncPlayerNames?.(this.gameState, Object.fromEntries(this.state.players.map((p) => [p.id, p.name])));
-      this.syncEngineHostShield();
-      (this.engine as { applyChaosMutator?: (s: unknown, m: ChaosMutatorId) => void })
-        .applyChaosMutator?.(this.gameState, this.party.chaosMutator);
+      (this.engine as { syncPlayerNames?: (s: unknown, names: Record<string, string>) => void }).syncPlayerNames?.(
+        this.gameState,
+        Object.fromEntries(this.state.players.map((p) => [p.id, p.name]))
+      );
+      syncHostShieldToEngine(this.state.players, this.engine, this.gameState);
+      (this.engine as { applyChaosMutator?: (s: unknown, m: ChaosMutatorId) => void }).applyChaosMutator?.(
+        this.gameState,
+        this.party.chaosMutator
+      );
 
       this.state.status = 'IN_GAME';
       this.schedulePhaseTimer();
@@ -519,7 +497,9 @@ export class RoomInstance {
       if (!player || player.inWaitingLounge) return;
       this.gameState = await this.engine.handleAction(this.gameState, playerId, action);
       this.schedulePhaseTimer();
-      this.broadcastSync(true);
+      const isDialDrag =
+        typeof action === 'object' && action !== null && (action as { type?: string }).type === 'MOVE_DIAL';
+      this.broadcastSync(!isDialDrag);
     });
   }
 
@@ -527,6 +507,7 @@ export class RoomInstance {
     return this.queue.enqueue(async () => {
       if (!this.state.players.some((p) => p.id === requesterId && p.isConductor) || this.state.status !== 'IN_GAME') return;
       this.gameState = await this.engine.onTimerExpire(this.gameState);
+      this.schedulePhaseTimer();
       this.broadcastSync(true);
     });
   }
@@ -572,30 +553,20 @@ export class RoomInstance {
       this.onVoiceMatrixChanged(this.state.code, effectiveMatrix);
     }
 
-    const spotlightId = this.party.getSpotlightPlayerId(
-      this.state.status === 'IN_GAME',
+    const aliveIds = getAlivePlayerIds(this.state.players, this.engine, this.gameState);
+    const spotlightId = this.party.getSpotlightPlayerId(this.state.status === 'IN_GAME', currentPhaseName, aliveIds);
+
+    emitPersonalizedRoomSync({
+      io: this.io,
+      state: this.state,
+      engine: this.engine,
+      gameState: this.gameState,
+      phase,
       currentPhaseName,
-      this.getAlivePlayerIds()
-    );
-    const partySnapshot = this.party.buildPartySnapshot();
-    const chaosSnapshot = this.party.buildChaosSnapshot(spotlightId);
-
-    for (const player of this.state.players) {
-      const view =
-        this.gameState && !player.inWaitingLounge
-          ? (this.engine.sanitizeForPlayer(this.gameState, player.id) as { myRole?: string; isAlive?: boolean })
-          : null;
-
-      this.io.to(player.id).emit('room:sync', {
-        room: this.state,
-        phase,
-        gameView: view,
-        chat: this.chatAndPolls.getVisibleChatFor(player, this.state.status === 'IN_GAME', currentPhaseName, view),
-        poll: this.chatAndPolls.activePoll,
-        party: partySnapshot,
-        chaos: chaosSnapshot,
-      });
-      if (shouldSyncVoice) this.io.to(player.id).emit('voice:matrixUpdated');
-    }
+      shouldSyncVoice,
+      chatAndPolls: this.chatAndPolls,
+      partySnapshot: this.party.buildPartySnapshot(),
+      chaosSnapshot: this.party.buildChaosSnapshot(spotlightId),
+    });
   }
 }

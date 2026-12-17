@@ -40,6 +40,8 @@ export function useVoiceRoom(
   const [voiceNote, setVoiceNote] = useState('Connecting...');
   const [voiceHealth, setVoiceHealth] = useState<VoiceHealthStatus>('CONNECTING');
   const [sfuConnected, setSfuConnected] = useState(false);
+  // Share LiveKit's active mic track with AudioKitModal so we don't open a 2nd mic stream
+  const [localMicMediaTrack, setLocalMicMediaTrack] = useState<MediaStreamTrack | null>(null);
   const [isReconnectingVoice, setIsReconnectingVoice] = useState(false);
   const [isTestingAudio, setIsTestingAudio] = useState(false);
   const [reconnectNonce, setReconnectNonce] = useState(0);
@@ -172,6 +174,9 @@ export function useVoiceRoom(
       if (pub.kind === Track.Kind.Video && pub.videoTrack) {
         setVideoTrackMap((prev) => ({ ...prev, [myId]: pub.videoTrack as LocalVideoTrack }));
       }
+      if (pub.kind === Track.Kind.Audio && pub.audioTrack) {
+        setLocalMicMediaTrack(pub.audioTrack.mediaStreamTrack);
+      }
     });
 
     room.on(RoomEvent.LocalTrackUnpublished, (pub) => {
@@ -228,6 +233,7 @@ export function useVoiceRoom(
       setVideoTrackMap({});
       setVoiceNote('Voice offline');
       setVoiceHealth('SFU_FAILED');
+      setLocalMicMediaTrack(null);
     });
 
     socket.emit('voice:getToken', async (res) => {
@@ -284,6 +290,7 @@ export function useVoiceRoom(
       setSfuConnected(false);
       setConnectedVoiceIds([]);
       setVideoTrackMap({});
+      setLocalMicMediaTrack(null);
     };
   }, [inRoom, roomCode, myId, reconnectNonce, syncParticipantRoster, applyInstantMicState, devices.applyAudioElementSettings, devices.refreshAudioDevices]);
 
@@ -406,6 +413,7 @@ export function useVoiceRoom(
     voiceNote,
     voiceHealth,
     sfuConnected,
+    localMicMediaTrack,
     isReconnectingVoice,
     isTestingAudio,
     ...devices,

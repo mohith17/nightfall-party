@@ -2,7 +2,26 @@ import { ChatChannel, ChatMessage, Player, RoomPoll } from '@nightfall/shared';
 
 export class RoomChatAndPollManager {
   public chatLog: ChatMessage[] = [];
-  public activePoll: RoomPoll | null = null;
+  private _activePoll: RoomPoll | null = null;
+  private pollClearAt = 0;
+
+  // Automatically resolves expired polls and clears finished polls after 8 seconds
+  get activePoll(): RoomPoll | null {
+    if (!this._activePoll) return null;
+    const now = Date.now();
+
+    if (!this._activePoll.resolved && now >= this._activePoll.expiresAt) {
+      this._activePoll.resolved = true;
+      this._activePoll.resultText = 'Poll ended (time expired).';
+      this.pollClearAt = now + 5_000;
+    }
+
+    if (this._activePoll.resolved && this.pollClearAt > 0 && now >= this.pollClearAt) {
+      this._activePoll = null;
+      this.pollClearAt = 0;
+    }
+    return this._activePoll;
+  }
 
   pushSystemMessage(senderName: string, text: string): void {
     this.chatLog.push({
@@ -99,7 +118,6 @@ export class RoomChatAndPollManager {
     phaseName: string,
     view: { myRole?: string; isAlive?: boolean } | null
   ): ChatMessage[] {
-    // Unlock ALL secret role chats at GAME_OVER, in LOBBY, for Conductor, or for Waiting Lounge spectators
     const unlockAll =
       !inGame ||
       phaseName === 'GAME_OVER' ||
@@ -115,7 +133,8 @@ export class RoomChatAndPollManager {
   }
 
   createKickPoll(requester: Player, target: Player, totalPlayers: number): string | null {
-    this.activePoll = {
+    this.pollClearAt = 0;
+    this._activePoll = {
       id: `poll-${Date.now()}`,
       kind: 'KICK',
       question: `Vote to kick ${target.name}?`,
@@ -132,7 +151,8 @@ export class RoomChatAndPollManager {
   createCustomPoll(requester: Player, question: string, options: string[]): boolean {
     const cleanOpts = options.map((o) => o.trim()).filter(Boolean).slice(0, 4);
     if (!question.trim() || cleanOpts.length < 2) return false;
-    this.activePoll = {
+    this.pollClearAt = 0;
+    this._activePoll = {
       id: `poll-${Date.now()}`,
       kind: 'CUSTOM',
       question: question.trim().slice(0, 100),
@@ -146,14 +166,15 @@ export class RoomChatAndPollManager {
   }
 
   votePoll(playerId: string, optionIndex: number, totalPlayers: number): string | null {
-    if (!this.activePoll || this.activePoll.resolved) return null;
-    if (optionIndex < 0 || optionIndex >= this.activePoll.options.length) return null;
-    this.activePoll.votes[playerId] = optionIndex;
+    const poll = this.activePoll;
+    if (!poll || poll.resolved) return null;
+    if (optionIndex < 0 || optionIndex >= poll.options.length) return null;
+    poll.votes[playerId] = optionIndex;
     return this.evaluatePoll(totalPlayers);
   }
 
   private evaluatePoll(totalPlayers: number): string | null {
-    const poll = this.activePoll;
+    const poll = this._activePoll;
     if (!poll || poll.resolved) return null;
     const majority = Math.floor(totalPlayers / 2) + 1;
     const counts = poll.options.map((_, idx) =>
@@ -164,16 +185,19 @@ export class RoomChatAndPollManager {
       if (counts[0] >= majority) {
         poll.resolved = true;
         poll.resultText = 'Majority voted YES — player removed.';
+        this.pollClearAt = Date.now() + 8_000;
         return poll.targetPlayerId;
       }
       if (counts[1] >= majority) {
         poll.resolved = true;
         poll.resultText = 'Majority voted NO — player stays.';
+        this.pollClearAt = Date.now() + 8_000;
       }
     } else if (Object.keys(poll.votes).length >= totalPlayers) {
       poll.resolved = true;
       const max = Math.max(...counts);
       poll.resultText = `Winner: ${poll.options[counts.indexOf(max)]}`;
+      this.pollClearAt = Date.now() + 8_000;
     }
     return null;
   }

@@ -21,6 +21,7 @@ export interface InternalWavelengthState {
   teams: Record<string, WavelengthTeam>;
   crimsonOrder: string[];
   indigoOrder: string[];
+  leftPlayerIds: string[];
   crimsonPsychicIdx: number;
   indigoPsychicIdx: number;
   activeTeam: WavelengthTeam;
@@ -30,11 +31,7 @@ export interface InternalWavelengthState {
   clueText: string | null;
   dialPosition: number;
   opponentBet: 'LEFT' | 'RIGHT' | null;
-  lastPointsAwarded: {
-    teamPoints: number;
-    bonusPoint: boolean;
-    exactHit: boolean;
-  } | null;
+  lastPointsAwarded: { teamPoints: number; bonusPoint: boolean; exactHit: boolean } | null;
   headline: string | null;
   winner: WavelengthTeam | 'TIE' | null;
 }
@@ -61,10 +58,7 @@ export class WavelengthEngine implements IGameEngine<InternalWavelengthState, Wa
   readonly minPlayers = 4;
   readonly maxPlayers = 15;
 
-  async initGame(
-    playerIds: string[],
-    conductorId: string | null
-  ): Promise<InternalWavelengthState> {
+  async initGame(playerIds: string[], conductorId: string | null): Promise<InternalWavelengthState> {
     const shuffled = shuffle(playerIds);
     const teams: Record<string, WavelengthTeam> = {};
     const crimsonOrder: string[] = [];
@@ -78,7 +72,6 @@ export class WavelengthEngine implements IGameEngine<InternalWavelengthState, Wa
     });
 
     const card = pickSpectrumCard();
-
     return {
       phase: 'PSYCHIC_CLUE',
       phaseEndsAt: this.nextDeadline('PSYCHIC_CLUE', conductorId),
@@ -90,6 +83,7 @@ export class WavelengthEngine implements IGameEngine<InternalWavelengthState, Wa
       teams,
       crimsonOrder,
       indigoOrder,
+      leftPlayerIds: [],
       crimsonPsychicIdx: 0,
       indigoPsychicIdx: 0,
       activeTeam: 'CRIMSON',
@@ -106,10 +100,70 @@ export class WavelengthEngine implements IGameEngine<InternalWavelengthState, Wa
   }
 
   private getCurrentPsychicId(state: InternalWavelengthState): string {
-    if (state.activeTeam === 'CRIMSON') {
-      return state.crimsonOrder[state.crimsonPsychicIdx % state.crimsonOrder.length];
+    const order = state.activeTeam === 'CRIMSON' ? state.crimsonOrder : state.indigoOrder;
+    const idx = state.activeTeam === 'CRIMSON' ? state.crimsonPsychicIdx : state.indigoPsychicIdx;
+    if (order.length === 0) return '';
+    return order[idx % order.length];
+  }
+
+  onPlayerLeave(state: InternalWavelengthState, playerId: string): void {
+    if (state.phase === 'GAME_OVER') return;
+
+    // Conductor left: resume System Auto timers immediately
+    if (playerId === state.conductorId) {
+      state.conductorId = null;
+      state.phaseEndsAt = this.nextDeadline(state.phase, null);
+      return;
     }
-    return state.indigoOrder[state.indigoPsychicIdx % state.indigoOrder.length];
+
+    if (!(playerId in state.teams)) return;
+    const wasPsychic = this.getCurrentPsychicId(state) === playerId;
+
+    if (!state.leftPlayerIds.includes(playerId)) state.leftPlayerIds.push(playerId);
+    delete state.teams[playerId];
+    state.crimsonOrder = state.crimsonOrder.filter((id) => id !== playerId);
+    state.indigoOrder = state.indigoOrder.filter((id) => id !== playerId);
+
+    const remaining = state.crimsonOrder.length + state.indigoOrder.length;
+    if (remaining < 2) {
+      state.winner =
+        state.crimsonScore > state.indigoScore
+          ? 'CRIMSON'
+          : state.indigoScore > state.crimsonScore
+            ? 'INDIGO'
+            : 'TIE';
+      state.headline = 'Match ended — not enough players remaining to continue.';
+      state.phase = 'GAME_OVER';
+      state.phaseEndsAt = null;
+      return;
+    }
+
+    // Auto-rebalance if one team emptied out so neither roster is ever 0
+    if (state.crimsonOrder.length === 0 && state.indigoOrder.length > 1) {
+      const moved = state.indigoOrder.pop()!;
+      state.teams[moved] = 'CRIMSON';
+      state.crimsonOrder.push(moved);
+    } else if (state.indigoOrder.length === 0 && state.crimsonOrder.length > 1) {
+      const moved = state.crimsonOrder.pop()!;
+      state.teams[moved] = 'INDIGO';
+      state.indigoOrder.push(moved);
+    }
+
+    // If the active Psychic left before giving a clue, deal a fresh spectrum to the next Psychic
+    if (wasPsychic && state.phase === 'PSYCHIC_CLUE') {
+      const card = pickSpectrumCard();
+      state.leftLabel = card.leftLabel;
+      state.rightLabel = card.rightLabel;
+      state.targetCenter = card.targetCenter;
+      state.clueText = null;
+      state.dialPosition = 50;
+      state.headline = `Psychic left — new Team ${state.activeTeam} Psychic is up with a fresh card!`;
+      state.phaseEndsAt = this.nextDeadline('PSYCHIC_CLUE', state.conductorId);
+    }
+  }
+
+  hasParticipantLeft(state: InternalWavelengthState, playerId: string): boolean {
+    return state.leftPlayerIds.includes(playerId);
   }
 
   async handleAction(
@@ -143,10 +197,13 @@ export class WavelengthEngine implements IGameEngine<InternalWavelengthState, Wa
       return state;
     }
 
+    // Allow Psychic to steer only if disconnects left them as the sole member of their team
+    const activeTeamSize =
+      state.activeTeam === 'CRIMSON' ? state.crimsonOrder.length : state.indigoOrder.length;
     if (
       state.phase === 'TEAM_DIAL' &&
       playerTeam === state.activeTeam &&
-      playerId !== psychicId
+      (playerId !== psychicId || activeTeamSize === 1)
     ) {
       if (action.type === 'MOVE_DIAL') {
         state.dialPosition = Math.min(100, Math.max(0, Math.round(action.value)));
@@ -156,15 +213,9 @@ export class WavelengthEngine implements IGameEngine<InternalWavelengthState, Wa
       return state;
     }
 
-    if (
-      state.phase === 'OPPONENT_BET' &&
-      action.type === 'PLACE_BET' &&
-      playerTeam !== state.activeTeam
-    ) {
+    if (state.phase === 'OPPONENT_BET' && action.type === 'PLACE_BET' && playerTeam !== state.activeTeam) {
       state.opponentBet = action.side;
-      if (state.phaseEndsAt) {
-        state.phaseEndsAt = Math.min(state.phaseEndsAt, Date.now() + 1_200);
-      }
+      if (state.phaseEndsAt) state.phaseEndsAt = Math.min(state.phaseEndsAt, Date.now() + 1_200);
       return state;
     }
 
@@ -181,17 +232,15 @@ export class WavelengthEngine implements IGameEngine<InternalWavelengthState, Wa
 
   private scoreRound(state: InternalWavelengthState): void {
     const diff = Math.abs(state.dialPosition - state.targetCenter);
-    let teamPoints = 0;
-    if (diff <= 4) teamPoints = 4;
-    else if (diff <= 10) teamPoints = 3;
-    else if (diff <= 17) teamPoints = 2;
-
+    const teamPoints = diff <= 4 ? 4 : diff <= 10 ? 3 : diff <= 17 ? 2 : 0;
     const exactHit = diff <= 4;
     let bonusPoint = false;
+
     if (!exactHit && state.opponentBet) {
-      if (state.opponentBet === 'LEFT' && state.targetCenter < state.dialPosition) {
-        bonusPoint = true;
-      } else if (state.opponentBet === 'RIGHT' && state.targetCenter > state.dialPosition) {
+      if (
+        (state.opponentBet === 'LEFT' && state.targetCenter < state.dialPosition) ||
+        (state.opponentBet === 'RIGHT' && state.targetCenter > state.dialPosition)
+      ) {
         bonusPoint = true;
       }
     }
@@ -220,27 +269,24 @@ export class WavelengthEngine implements IGameEngine<InternalWavelengthState, Wa
       state.phaseEndsAt = this.nextDeadline('TEAM_DIAL', state.conductorId);
       return state;
     }
-
     if (state.phase === 'TEAM_DIAL') {
       this.enterOpponentBet(state);
       return state;
     }
-
     if (state.phase === 'OPPONENT_BET') {
       this.scoreRound(state);
       return state;
     }
-
     if (state.phase === 'REVEAL_SCORE') {
       if (state.crimsonScore >= state.targetScore || state.indigoScore >= state.targetScore) {
-        if (state.crimsonScore > state.indigoScore) state.winner = 'CRIMSON';
-        else if (state.indigoScore > state.crimsonScore) state.winner = 'INDIGO';
-        else state.winner = 'TIE';
-
+        state.winner =
+          state.crimsonScore > state.indigoScore
+            ? 'CRIMSON'
+            : state.indigoScore > state.crimsonScore
+              ? 'INDIGO'
+              : 'TIE';
         state.headline =
-          state.winner === 'TIE'
-            ? '🤝 Dead Heat Tie!'
-            : `🏆 TEAM ${state.winner} WINS THE VIBE DIAL!`;
+          state.winner === 'TIE' ? '🤝 Dead Heat Tie!' : `🏆 TEAM ${state.winner} WINS THE VIBE DIAL!`;
         state.phase = 'GAME_OVER';
         state.phaseEndsAt = null;
         return state;
@@ -266,9 +312,7 @@ export class WavelengthEngine implements IGameEngine<InternalWavelengthState, Wa
       state.phase = 'PSYCHIC_CLUE';
       state.headline = `Team ${state.activeTeam} Psychic: give 1 clue for the new spectrum!`;
       state.phaseEndsAt = this.nextDeadline('PSYCHIC_CLUE', state.conductorId);
-      return state;
     }
-
     return state;
   }
 
@@ -279,13 +323,8 @@ export class WavelengthEngine implements IGameEngine<InternalWavelengthState, Wa
     const matrix: Record<string, VoicePermissions> = {};
     for (const id of allIds) {
       const others = allIds.filter((other) => other !== id);
-      matrix[id] = {
-        canSpeakTo: others,
-        canHearFrom: others,
-        isGhostChannel: false,
-      };
+      matrix[id] = { canSpeakTo: others, canHearFrom: others, isGhostChannel: false };
     }
-
     return {
       phaseName: state.phase,
       endsAt: state.phaseEndsAt,
@@ -299,10 +338,7 @@ export class WavelengthEngine implements IGameEngine<InternalWavelengthState, Wa
     const isConductor = viewerId === state.conductorId;
     const psychicId = this.getCurrentPsychicId(state);
     const canSeeTarget =
-      isConductor ||
-      viewerId === psychicId ||
-      state.phase === 'REVEAL_SCORE' ||
-      state.phase === 'GAME_OVER';
+      isConductor || viewerId === psychicId || state.phase === 'REVEAL_SCORE' || state.phase === 'GAME_OVER';
 
     return {
       phase: state.phase,

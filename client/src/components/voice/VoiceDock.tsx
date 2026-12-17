@@ -97,10 +97,10 @@ export function VoiceDock({
 
   const shareInviteLink = async () => {
     const url = `${window.location.origin}/?room=${roomCode}`;
-    const text = `Join my Nightfall lobby (${roomCode})! Tap to jump in: ${url}`;
+    const text = `Pull up to my AfterHours room (${roomCode})! Tap to join voice: ${url}`;
     if (navigator.share) {
       try {
-        await navigator.share({ title: 'Nightfall Studio', text, url });
+        await navigator.share({ title: 'AfterHours', text, url });
         return;
       } catch {
         // Fall back to clipboard

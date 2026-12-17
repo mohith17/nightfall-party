@@ -24,4 +24,8 @@ export interface IGameEngine<TState = unknown, TAction = unknown, TSettings = un
   onTimerExpire(state: TState): Promise<TState>;
   getPhaseSnapshot(state: TState): GamePhaseSnapshot;
   sanitizeForPlayer(state: TState, viewerId: string): unknown;
+
+  // Optional lifecycle hooks so any game cleanly handles mid-match disconnects
+  onPlayerLeave?(state: TState, playerId: string): void;
+  hasParticipantLeft?(state: TState, playerId: string): boolean;
 }

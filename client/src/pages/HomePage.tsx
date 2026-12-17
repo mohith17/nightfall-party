@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Sparkles, Users, Wifi, WifiOff } from 'lucide-react';
+import { Globe, Lock, Sofa, Sparkles, Users, Wifi, WifiOff } from 'lucide-react';
 import { ServerStatsPayload } from '@nightfall/shared';
 import { SERVER_URL, socket } from '../socket/socketClient';
 import { getPlayerToken, getSavedRoom, saveActiveRoom } from '../socket/playerSession';
@@ -28,6 +28,7 @@ export function HomePage() {
   });
   const [code, setCode] = useState(inviteCode);
   const [selectedGame, setSelectedGame] = useState('mafia');
+  const [isPublicRoom, setIsPublicRoom] = useState(false);
   const [rulesGameId, setRulesGameId] = useState<string | null>(null);
   const [statsModalOpen, setStatsModalOpen] = useState(false);
   const [serverStats, setServerStats] = useState<ServerStatsPayload | null>(null);
@@ -77,16 +78,14 @@ export function HomePage() {
   }, [statsModalOpen, fetchServerStats]);
 
   const clearUrlInvite = () => {
-    if (window.location.search) {
-      window.history.replaceState({}, '', window.location.pathname);
-    }
+    if (window.location.search) window.history.replaceState({}, '', window.location.pathname);
   };
 
   const selectedGameObj = GAME_MODES.find((g) => g.id === selectedGame) ?? GAME_MODES[0];
 
-  const createRoom = () => {
+  const launchRoom = (startInLounge: boolean) => {
     if (!name.trim()) return setMsg('Enter your nickname first');
-    if (!selectedGameObj.available) return;
+    if (!startInLounge && !selectedGameObj.available) return;
     if (!socket.connected) {
       return setMsg(`Still connecting to ${SERVER_URL} — wait a few seconds if Render is waking up.`);
     }
@@ -100,7 +99,13 @@ export function HomePage() {
 
     socket.emit(
       'room:create',
-      { playerName: name, gameId: selectedGame, playerToken: getPlayerToken() },
+      {
+        playerName: name,
+        gameId: selectedGame,
+        playerToken: getPlayerToken(),
+        isPublic: isPublicRoom,
+        startInLounge,
+      },
       (res) => {
         window.clearTimeout(timer);
         setBusy(false);
@@ -144,11 +149,11 @@ export function HomePage() {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 20 }}>
+    <div style={{ minHeight: 'calc(100dvh - 80px)', display: 'grid', placeItems: 'center', padding: 20 }}>
       <GlassCard style={{ width: '100%', maxWidth: 560, padding: 28 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--accent)', fontWeight: 700 }}>
-            <Sparkles size={18} /> NIGHTFALL STUDIO
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--accent)', fontWeight: 800, letterSpacing: 0.8 }}>
+            <Sparkles size={18} /> AFTERHOURS
           </div>
 
           <PillButton
@@ -167,9 +172,9 @@ export function HomePage() {
           </PillButton>
         </div>
 
-        <h1 style={{ fontSize: '1.65rem', marginTop: 8 }}>Voice Party & Deduction Hub</h1>
+        <h1 style={{ fontSize: '1.65rem', marginTop: 8 }}>Late-Night Voice & Party Hub</h1>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: 4 }}>
-          Up to 15 players · Phase-isolated voice · Auto refresh reconnect
+          Hang out in the Lounge or launch instant voice deduction games
         </p>
 
         {inviteCode && (
@@ -208,41 +213,53 @@ export function HomePage() {
           selectedGame={selectedGame}
           onSelectGame={(g) => {
             setSelectedGame(g.id);
-            setMsg(
-              g.available
-                ? ''
-                : `${g.title} is coming soon! Tap "How to Play & Rules" to preview it.`
-            );
+            setMsg(g.available ? '' : `${g.title} is coming soon!`);
           }}
           onOpenRules={() => setRulesGameId(selectedGame)}
         />
 
-        <div style={{ display: 'grid', gap: 12, marginTop: 20 }}>
-          <input
-            placeholder="Your nickname"
-            value={name}
-            onChange={(e) => {
-              const nextName = e.target.value;
-              setName(nextName);
-              sessionStorage.setItem('nightfall_draft_name', nextName);
-            }}
-            className="bloomm-pill"
-            style={{ width: '100%', padding: '12px 16px', borderRadius: 14, cursor: 'text' }}
-          />
+        <div style={{ display: 'grid', gap: 10, marginTop: 20 }}>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              placeholder="Your nickname"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                sessionStorage.setItem('nightfall_draft_name', e.target.value);
+              }}
+              className="bloomm-pill"
+              style={{ flex: 1, minWidth: 0, padding: '12px 16px', borderRadius: 14, cursor: 'text' }}
+            />
+            <PillButton
+              active={isPublicRoom}
+              onClick={() => setIsPublicRoom((v) => !v)}
+              title="Public rooms appear on the Live Hub; Private rooms stay invite-only"
+              style={{ fontSize: '0.76rem', padding: '0 13px', borderRadius: 14 }}
+            >
+              {isPublicRoom ? <Globe size={14} color="var(--accent)" /> : <Lock size={14} />}
+              {isPublicRoom ? 'Public' : 'Private'}
+            </PillButton>
+          </div>
 
-          <PillButton
-            variant="primary"
-            disabled={busy || !selectedGameObj.available}
-            onClick={createRoom}
-            style={{ opacity: !selectedGameObj.available ? 0.55 : 1 }}
-          >
-            <Users size={16} />{' '}
-            {!selectedGameObj.available
-              ? 'Select Mafia or Undercover to Host'
-              : busy
-                ? 'Creating Room...'
-                : `Create ${selectedGameObj.title.split(':')[0]} Room`}
-          </PillButton>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <PillButton
+              variant="primary"
+              disabled={busy}
+              onClick={() => launchRoom(false)}
+              style={{ justifyContent: 'center' }}
+            >
+              <Users size={15} /> {busy ? 'Creating...' : `Play ${selectedGameObj.title.split(':')[0]}`}
+            </PillButton>
+
+            {/* 1-Tap Hangout Lounge Entry */}
+            <PillButton
+              disabled={busy}
+              onClick={() => launchRoom(true)}
+              style={{ justifyContent: 'center', borderColor: 'var(--accent)', color: 'var(--accent)' }}
+            >
+              <Sofa size={15} /> Go to Lounge
+            </PillButton>
+          </div>
 
           <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
             <input

@@ -46,6 +46,7 @@ export function computeRoomVoiceMatrix(
     // Link 2+ Mafia or 2+ Detectives on their active night turn
     const roleByPhase: Record<string, string> = {
       NIGHT_MAFIA: 'MAFIA',
+      NIGHT_DOCTOR: 'DOCTOR',
       NIGHT_DETECTIVE: 'DETECTIVE',
     };
     const activeRole = roleByPhase[snap.phaseName];

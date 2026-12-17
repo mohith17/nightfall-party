@@ -1,4 +1,4 @@
-import { Bot, Clock, Crown, Play, UserCheck, Users, Zap } from 'lucide-react';
+import { Bot, Clock, Crown, Globe, Lock, Play, UserCheck, Users, Zap } from 'lucide-react';
 import { ChaosMutatorId, RoomState } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
 import { GlassCard } from '../../ui/primitives/GlassCard';
@@ -128,6 +128,17 @@ export function LobbyView({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginLeft: 'auto', flexWrap: 'wrap' }}>
+          {amIHost && (
+            <PillButton
+              active={room.isPublic}
+              onClick={() => socket.emit('room:setPublic', !room.isPublic)}
+              title="Toggle whether this room appears on the /hub Live Lounges directory"
+              style={{ fontSize: '0.76rem' }}
+            >
+              {room.isPublic ? <Globe size={14} color="var(--accent)" /> : <Lock size={14} />}
+              {room.isPublic ? 'Public Hub' : 'Private'}
+            </PillButton>
+          )}
           {isMafia && (
             <PillButton
               active={activeMutator !== 'NONE'}

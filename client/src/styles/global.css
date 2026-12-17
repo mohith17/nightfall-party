@@ -9,6 +9,7 @@ html {
   }
 }
 
+/* Universal CSS reset so padding/borders never cause overflow bugs */
 * {
   box-sizing: border-box;
   margin: 0;
@@ -18,7 +19,8 @@ html {
 body {
   background: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  /* Use Plus Jakarta Sans (loaded in client/index.html) as primary font */
+  font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   font-size: 1rem;
   line-height: 1.45;
   min-height: 100dvh;

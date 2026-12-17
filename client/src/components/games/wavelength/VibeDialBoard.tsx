@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -26,6 +26,14 @@ export function VibeDialBoard({ room, phase, gameView, myId }: VibeDialBoardProp
   const view = gameView as WavelengthClientView | null;
   const [clueInput, setClueInput] = useState('');
   const [secondsLeft, setSecondsLeft] = useState(0);
+
+  // Keep slider smooth at 60fps locally while only sending updates to server every ~90ms
+  const [localDial, setLocalDial] = useState(view?.dialPosition ?? 50);
+  const lastDialEmitRef = useRef(0);
+
+  useEffect(() => {
+    if (view) setLocalDial(view.dialPosition);
+  }, [view?.dialPosition]);
 
   useEffect(() => {
     if (!phase.endsAt) {
@@ -124,7 +132,7 @@ export function VibeDialBoard({ room, phase, gameView, myId }: VibeDialBoardProp
         <SpectrumGauge
           leftLabel={view.leftLabel}
           rightLabel={view.rightLabel}
-          dialPosition={view.dialPosition}
+          dialPosition={localDial}
           targetCenter={view.targetCenter}
         />
 
@@ -151,21 +159,32 @@ export function VibeDialBoard({ room, phase, gameView, myId }: VibeDialBoardProp
               type="range"
               min={0}
               max={100}
-              value={view.dialPosition}
-              onChange={(e) =>
-                socket.emit('game:action', {
-                  type: 'MOVE_DIAL',
-                  value: Number(e.target.value),
-                })
-              }
+              value={localDial}
+              onChange={(e) => {
+                const nextVal = Number(e.target.value);
+                setLocalDial(nextVal);
+                // Throttle socket emits to once every 90ms while dragging
+                const now = Date.now();
+                if (now - lastDialEmitRef.current >= 90) {
+                  lastDialEmitRef.current = now;
+                  socket.emit('game:action', { type: 'MOVE_DIAL', value: nextVal });
+                }
+              }}
+              onPointerUp={() => {
+                // Always sync the exact final value when user releases the slider
+                socket.emit('game:action', { type: 'MOVE_DIAL', value: localDial });
+              }}
               style={{ width: '100%', accentColor: 'var(--accent)', cursor: 'pointer' }}
             />
             <PillButton
               variant="primary"
-              onClick={() => socket.emit('game:action', { type: 'LOCK_DIAL' })}
+              onClick={() => {
+                socket.emit('game:action', { type: 'MOVE_DIAL', value: localDial });
+                socket.emit('game:action', { type: 'LOCK_DIAL' });
+              }}
               style={{ justifyContent: 'center' }}
             >
-              <Lock size={14} /> Lock Needle at {view.dialPosition}
+              <Lock size={14} /> Lock Needle at {localDial}
             </PillButton>
           </div>
         )}

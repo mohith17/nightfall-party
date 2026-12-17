@@ -44,6 +44,15 @@ export function buildMafiaVoiceMatrix(
 
   // ROLE_REVEAL, NIGHT_MAFIA, NIGHT_DOCTOR, NIGHT_DETECTIVE, MORNING_REVEAL:
   // Strict silence for all living players (zero green mic leaks); Ghosts stay isolated
+  // Determine which living players the Human Conductor is currently whispering to
+  const conductorTargetIds = cId
+    ? state.conductorChannel === 'ALL'
+      ? aliveIds
+      : allPlayers
+          .filter((p) => p.isAlive && p.role === state.conductorChannel)
+          .map((p) => p.id)
+    : [];
+
   for (const p of allPlayers) {
     if (!p.isAlive) {
       matrix[p.id] = {
@@ -52,9 +61,11 @@ export function buildMafiaVoiceMatrix(
         isGhostChannel: true,
       };
     } else {
+      const canHearConductor = Boolean(cId && conductorTargetIds.includes(p.id));
       matrix[p.id] = {
+        // Living players stay silent at night (2+ faction voice is added in RoomVoiceMatrix)
         canSpeakTo: [],
-        canHearFrom: cId ? [cId] : [],
+        canHearFrom: canHearConductor && cId ? [cId] : [],
         isGhostChannel: false,
       };
     }
@@ -62,8 +73,8 @@ export function buildMafiaVoiceMatrix(
 
   if (cId) {
     matrix[cId] = {
-      canSpeakTo: aliveIds,
-      canHearFrom: aliveIds,
+      canSpeakTo: conductorTargetIds,
+      canHearFrom: conductorTargetIds,
       isGhostChannel: false,
     };
   }

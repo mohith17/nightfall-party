@@ -3,6 +3,7 @@ import {
   ChatMessage,
   ConductorMode,
   MafiaSettings,
+  PublicRoomSummary,
   RoomPoll,
   RoomState,
   ThemeId,
@@ -21,6 +22,11 @@ import {
   SoundCueEvent,
   SoundCueId,
 } from '../contracts/voice.types.js';
+import {
+  DevActionResponse,
+  DevFeedbackPayload,
+  DevSummonPayload,
+} from '../contracts/dev.types.js';
 
 export interface PersonalizedGamePayload {
   room: RoomState;
@@ -34,8 +40,17 @@ export interface PersonalizedGamePayload {
 
 export interface ClientToServerEvents {
   'server:getStats': (ack: (stats: ServerStatsPayload) => void) => void;
+  'server:listPublicRooms': (ack: (rooms: PublicRoomSummary[]) => void) => void;
+  'dev:summon': (payload: DevSummonPayload, ack: (res: DevActionResponse) => void) => void;
+  'dev:feedback': (payload: DevFeedbackPayload, ack: (res: DevActionResponse) => void) => void;
   'room:create': (
-    payload: { playerName: string; gameId: string; playerToken: string },
+    payload: {
+      playerName: string;
+      gameId: string;
+      playerToken: string;
+      isPublic?: boolean;
+      startInLounge?: boolean;
+    },
     ack: (res: { ok: boolean; code?: string; error?: string }) => void
   ) => void;
   'room:join': (
@@ -50,6 +65,7 @@ export interface ClientToServerEvents {
   'room:kick': (targetId: string) => void;
   'room:transferHost': (targetId: string) => void;
   'room:switchGame': (gameId: string) => void;
+  'room:setPublic': (isPublic: boolean) => void;
   'room:returnToLobby': () => void;
   'room:bringAllToLobby': () => void;
   'room:setChaosMutator': (mutator: ChaosMutatorId) => void;

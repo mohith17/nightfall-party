@@ -25,6 +25,7 @@ interface AudioKitModalProps {
   onChangeDsp: (next: VoiceDspOptions) => void;
   onToggleTestAudio: () => void;
   onReconnectVoice: () => void;
+  localMicMediaTrack?: MediaStreamTrack | null;
 }
 
 export function AudioKitModal({
@@ -46,6 +47,7 @@ export function AudioKitModal({
   onChangeDsp,
   onToggleTestAudio,
   onReconnectVoice,
+  localMicMediaTrack, // Destructure the prop so useEffect can read LiveKit's active mic track
 }: AudioKitModalProps) {
   const [micLevel, setMicLevel] = useState(0);
   const [sfxVol, setSfxVol] = useState(getSfxVolume);
@@ -61,43 +63,54 @@ export function AudioKitModal({
     let stream: MediaStream | null = null;
     let ctx: AudioContext | null = null;
 
-    void navigator.mediaDevices
-      ?.getUserMedia({
-        audio: selectedInputId ? { deviceId: { exact: selectedInputId } } : true,
-      })
-      .then((s) => {
-        if (cancelled) {
-          s.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        stream = s;
-        ctx = new AudioContext();
-        const src = ctx.createMediaStreamSource(s);
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 256;
-        src.connect(analyser);
-        const data = new Uint8Array(analyser.frequencyBinCount);
+    // Track whether we created a brand-new stream (so we never stop LiveKit's live mic track!)
+    let ownsStream = false;
 
-        const loop = () => {
-          if (cancelled) return;
-          analyser.getByteFrequencyData(data);
-          let sum = 0;
-          for (let i = 0; i < data.length; i++) sum += data[i];
-          const avg = sum / data.length;
-          setMicLevel(Math.min(100, Math.round((avg / 90) * 100)));
-          rafId = requestAnimationFrame(loop);
-        };
-        loop();
-      })
-      .catch(() => setMicLevel(0));
+    const attachAnalyser = (s: MediaStream) => {
+      if (cancelled) {
+        if (ownsStream) s.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      stream = s;
+      ctx = new AudioContext();
+      const src = ctx.createMediaStreamSource(s);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+
+      const loop = () => {
+        if (cancelled) return;
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) sum += data[i];
+        const avg = sum / data.length;
+        setMicLevel(Math.min(100, Math.round((avg / 90) * 100)));
+        rafId = requestAnimationFrame(loop);
+      };
+      loop();
+    };
+
+    // Reuse LiveKit's active mic track when available (prevents Bluetooth/iOS audio drops)
+    if (localMicMediaTrack && localMicMediaTrack.readyState === 'live') {
+      attachAnalyser(new MediaStream([localMicMediaTrack]));
+    } else {
+      ownsStream = true;
+      void navigator.mediaDevices
+        ?.getUserMedia({
+          audio: selectedInputId ? { deviceId: { exact: selectedInputId } } : true,
+        })
+        .then(attachAnalyser)
+        .catch(() => setMicLevel(0));
+    }
 
     return () => {
       cancelled = true;
       cancelAnimationFrame(rafId);
-      stream?.getTracks().forEach((t) => t.stop());
+      if (ownsStream) stream?.getTracks().forEach((t) => t.stop());
       void ctx?.close().catch(() => {});
     };
-  }, [open, selectedInputId]);
+  }, [open, selectedInputId, localMicMediaTrack]);
 
   const otherPlayers = players.filter((p) => p.id !== myId);
 

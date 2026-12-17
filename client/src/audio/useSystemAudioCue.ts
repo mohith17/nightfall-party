@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { getAudioContext } from './audioContext';
 
 export function useSystemAudioCue(audioCue: string | undefined, enabled: boolean) {
   const lastCueRef = useRef<string | undefined>(undefined);
@@ -7,8 +8,11 @@ export function useSystemAudioCue(audioCue: string | undefined, enabled: boolean
     if (!enabled || !audioCue || audioCue === lastCueRef.current) return;
     lastCueRef.current = audioCue;
 
+    // Reuse the shared singleton AudioContext so browsers never hit the context cap
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
     try {
-      const ctx = new AudioContext();
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
 

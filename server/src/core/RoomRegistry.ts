@@ -2,12 +2,14 @@ import { Server } from 'socket.io';
 import {
   ClientToServerEvents,
   Player,
+  PublicRoomSummary,
   ServerStatsPayload,
   ServerToClientEvents,
   VoicePermissions,
 } from '@nightfall/shared';
 import { GameRegistry } from '../games/GameRegistry.js';
 import { RoomInstance } from './RoomInstance.js';
+import { CreateRoomOptions } from './RoomLifecycleHelper.js';
 
 export class RoomRegistry {
   private rooms = new Map<string, RoomInstance>();
@@ -21,7 +23,7 @@ export class RoomRegistry {
     ) => void
   ) {}
 
-  createRoom(host: Player, gameId: string): RoomInstance {
+  createRoom(host: Player, gameId: string, options: CreateRoomOptions = {}): RoomInstance {
     const engine = this.games.get(gameId);
     const code = this.generateCode();
     const room = new RoomInstance(
@@ -30,7 +32,8 @@ export class RoomRegistry {
       engine,
       (nextGameId) => this.games.get(nextGameId),
       this.io,
-      this.onVoiceMatrixChanged
+      this.onVoiceMatrixChanged,
+      options
     );
     this.rooms.set(code, room);
     return room;
@@ -42,6 +45,26 @@ export class RoomRegistry {
 
   deleteRoom(code: string): void {
     this.rooms.delete(code.toUpperCase());
+  }
+
+  // Only returns rooms where the host explicitly toggled Public visibility
+  listPublicRooms(): PublicRoomSummary[] {
+    const list: PublicRoomSummary[] = [];
+    for (const room of this.rooms.values()) {
+      if (!room.state.isPublic) continue;
+      const host = room.state.players.find((p) => p.isHost) ?? room.state.players[0];
+      list.push({
+        code: room.state.code,
+        gameId: room.state.gameId,
+        status: room.state.status,
+        startedInLounge: room.state.startedInLounge,
+        hostName: host?.name ?? 'Host',
+        playerCount: room.state.players.length,
+        maxPlayers: room.state.maxPlayers,
+        theme: room.state.theme,
+      });
+    }
+    return list.sort((a, b) => b.playerCount - a.playerCount);
   }
 
   getStats(connectedDevices: number, livekitEnabled: boolean): ServerStatsPayload {

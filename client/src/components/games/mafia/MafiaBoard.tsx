@@ -1,11 +1,5 @@
 import { useEffect, useState } from 'react';
-import {
-  Clock,
-  FastForward,
-  LogOut,
-  SkipForward,
-  Trophy,
-} from 'lucide-react';
+import { Clock, FastForward, LogOut, SkipForward, Trophy } from 'lucide-react';
 import {
   ChronicleEntry,
   DetectiveCaseEntry,
@@ -32,9 +26,10 @@ interface MafiaBoardProps {
   phase: GamePhaseSnapshot;
   gameView: unknown;
   myId: string;
+  onExitRoom?: () => void;
 }
 
-export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
+export function MafiaBoard({ room, phase, gameView, myId, onExitRoom }: MafiaBoardProps) {
   const view = gameView as MafiaClientView;
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [activeDossier, setActiveDossier] = useState<DetectiveCaseEntry | null>(null);
@@ -93,13 +88,11 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
   };
 
   const isLowTime = secondsLeft !== null && secondsLeft <= 10;
-  const showMyLastWillPopup =
-    view.phase === 'LAST_WILL' && view.pendingLastWillPlayerId === myId;
+  const showMyLastWillPopup = view.phase === 'LAST_WILL' && view.pendingLastWillPlayerId === myId;
 
   return (
     <div style={{ maxWidth: 960, margin: '0 auto', padding: '18px 16px 32px' }}>
       <NightEventPopup notice={view.nightEventNotice} phase={view.phase} />
-
       <LastWillModal open={showMyLastWillPopup} secondsLeft={secondsLeft} />
 
       <GlassCard
@@ -148,7 +141,8 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
             onClick={() => {
               clearActiveRoom();
               socket.emit('room:leave');
-              window.location.reload();
+              if (onExitRoom) onExitRoom();
+              else window.location.assign('/group');
             }}
           >
             <LogOut size={15} /> Exit
@@ -157,7 +151,6 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
       </GlassCard>
 
       <SkyArcBanner phase={view.phase} myRole={view.myRole} />
-
       <MafiaAlertsAndLog
         view={view}
         onReopenDossier={setActiveDossier}
@@ -167,24 +160,13 @@ export function MafiaBoard({ room, phase, gameView, myId }: MafiaBoardProps) {
       {view.myRole === 'CONDUCTOR' && <ConductorConsole activeChannel={view.conductorChannel} />}
 
       {view.phase === 'GAME_OVER' && view.winner && (
-        <GlassCard
-          style={{
-            padding: 24,
-            marginBottom: 16,
-            textAlign: 'center',
-            borderColor: 'var(--accent)',
-          }}
-        >
+        <GlassCard style={{ padding: 24, marginBottom: 16, textAlign: 'center', borderColor: 'var(--accent)' }}>
           <Trophy size={34} color="var(--accent)" style={{ margin: '0 auto 8px' }} />
           <h2 style={{ fontSize: '1.65rem' }}>{view.winner} WINS!</h2>
           <p style={{ color: 'var(--text-muted)', marginTop: 4, fontSize: '0.84rem' }}>
             All roles & secret role chats are now unlocked! Return to lobby when you’re ready for the next round.
           </p>
-          <PillButton
-            variant="primary"
-            onClick={() => socket.emit('room:returnToLobby')}
-            style={{ marginTop: 14 }}
-          >
+          <PillButton variant="primary" onClick={() => socket.emit('room:returnToLobby')} style={{ marginTop: 14 }}>
             Back to Lobby
           </PillButton>
         </GlassCard>

@@ -9,6 +9,7 @@ import { AvalonEngine } from './games/avalon/AvalonEngine.js';
 import { WavelengthEngine } from './games/wavelength/WavelengthEngine.js';
 import { RoomRegistry } from './core/RoomRegistry.js';
 import { LiveKitVoiceManager } from './voice/LiveKitVoiceManager.js';
+import { DevContactService } from './services/DevContactService.js';
 
 const fastify = Fastify({ logger: true });
 
@@ -26,6 +27,7 @@ gameRegistry.register(new AvalonEngine());
 gameRegistry.register(new WavelengthEngine());
 
 const livekit = new LiveKitVoiceManager();
+const devContact = new DevContactService();
 const roomRegistry = new RoomRegistry(gameRegistry, io, (roomCode, matrix) => {
   void livekit.syncRoomPermissions(roomCode, matrix);
 });
@@ -33,7 +35,7 @@ const socketToIdentity = new Map<string, { code: string; playerId: string }>();
 
 fastify.get('/', async () => ({
   ok: true,
-  service: 'nightfall-server',
+  service: 'afterhours-server',
   corsOrigin: env.clientOrigin,
   ...roomRegistry.getStats(io.engine.clientsCount, env.hasLiveKit),
 }));
@@ -76,10 +78,25 @@ io.on('connection', (socket) => {
     ack(roomRegistry.getStats(io.engine.clientsCount, env.hasLiveKit));
   });
 
-  socket.on('room:create', ({ playerName, gameId, playerToken }, ack) => {
+  socket.on('server:listPublicRooms', (ack) => {
+    ack(roomRegistry.listPublicRooms());
+  });
+
+  // Talk-to-Dev endpoints: WhatsApp summon & Gmail feedback (rate-limited server-side)
+  socket.on('dev:summon', async (payload, ack) => {
+    ack(await devContact.handleSummon(myPlayerId(), payload));
+  });
+  socket.on('dev:feedback', async (payload, ack) => {
+    ack(await devContact.handleFeedback(myPlayerId(), payload));
+  });
+
+  socket.on('room:create', ({ playerName, gameId, playerToken, isPublic, startInLounge }, ack) => {
     try {
       const id = playerToken || socket.id;
-      const room = roomRegistry.createRoom(makePlayer(id, playerName, true), gameId);
+      const room = roomRegistry.createRoom(makePlayer(id, playerName, true), gameId, {
+        isPublic,
+        startInLounge,
+      });
       bindIdentity(room.state.code, id);
       room.broadcastSync();
       ack({ ok: true, code: room.state.code });
@@ -93,7 +110,6 @@ io.on('connection', (socket) => {
     const room = roomRegistry.getRoom(code);
     if (!room) return ack({ ok: false, error: 'Room not found' });
     try {
-      // Join socket room BEFORE addPlayer broadcasts room:sync so 1st click enters immediately
       bindIdentity(room.state.code, id);
       await room.addPlayer(makePlayer(id, playerName, false));
       ack({ ok: true });
@@ -117,6 +133,7 @@ io.on('connection', (socket) => {
   socket.on('room:kick', (targetId) => void getRoom()?.kickPlayer(myPlayerId(), targetId));
   socket.on('room:transferHost', (targetId) => void getRoom()?.transferHost(myPlayerId(), targetId));
   socket.on('room:switchGame', (nextGameId) => void getRoom()?.switchGame(myPlayerId(), nextGameId));
+  socket.on('room:setPublic', (isPublic) => void getRoom()?.setPublic(myPlayerId(), isPublic));
   socket.on('room:returnToLobby', () => void getRoom()?.returnToLobby(myPlayerId()));
   socket.on('room:bringAllToLobby', () => void getRoom()?.bringAllToLobby(myPlayerId()));
   socket.on('room:setChaosMutator', (mutator) => void getRoom()?.setChaosMutator(myPlayerId(), mutator));

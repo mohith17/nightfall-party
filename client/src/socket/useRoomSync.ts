@@ -22,30 +22,18 @@ export function useRoomSync() {
     const onSync = (data: PersonalizedGamePayload) => {
       saveActiveRoom(data.room.code);
       setPayload(data);
-
-      if (data.room.status === 'IN_GAME' && data.phase) {
-        const isNight = data.phase.phaseName.startsWith('NIGHT_');
-        const activeTheme = isNight
-          ? data.room.theme === 'burgundy-noir'
-            ? 'burgundy-noir'
-            : 'midnight-velvet'
-          : 'pastel-cream';
-        document.documentElement.setAttribute('data-theme', activeTheme);
-      } else {
-        document.documentElement.setAttribute('data-theme', data.room.theme);
-      }
     };
 
     const onError = (msg: string) => {
       setError(msg);
-      setTimeout(() => setError(null), 4000);
+      window.setTimeout(() => setError(null), 4000);
     };
 
     const onKicked = (reason: string) => {
       clearActiveRoom();
       setPayload(null);
       setError(reason);
-      setTimeout(() => setError(null), 4000);
+      window.setTimeout(() => setError(null), 4000);
     };
 
     socket.on('connect', tryReconnect);

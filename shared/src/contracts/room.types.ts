@@ -62,7 +62,21 @@ export interface RoomState {
   theme: ThemeId;
   conductorMode: ConductorMode;
   status: RoomStatus;
+  isPublic: boolean;        // If true, appears on /hub Live Lounges
+  startedInLounge: boolean; // True when created via "Go to Lounge"
   players: Player[];
   maxPlayers: number;
   mafiaSettings: MafiaSettings;
+}
+
+// Public-safe summary shown on the /hub directory (never leaks secret game state)
+export interface PublicRoomSummary {
+  code: string;
+  gameId: string;
+  status: RoomStatus;
+  startedInLounge: boolean;
+  hostName: string;
+  playerCount: number;
+  maxPlayers: number;
+  theme: ThemeId;
 }
