@@ -5,7 +5,7 @@ import {
 } from '@nightfall/shared';
 import { env } from '../config/env.js';
 
-const SUMMON_COOLDOWN_MS = 15 * 60 * 1000; // 15 min cooldown per room/sender so trolls can't spam you
+const SUMMON_COOLDOWN_MS = 15 * 60 * 1000; // 15-min cooldown per room/sender to stop spam
 const FEEDBACK_WINDOW_MS = 60 * 60 * 1000; // Max 3 emails per hour per sender
 
 export class DevContactService {
@@ -22,6 +22,7 @@ export class DevContactService {
 
     const cleanName = payload.senderName.trim().slice(0, 32) || 'Someone';
     const cleanCode = (payload.roomCode ?? '').trim().toUpperCase().slice(0, 4);
+    const cleanGame = (payload.gameId ?? 'lounge').trim().slice(0, 24);
     const cleanNote = payload.note.trim().slice(0, 160) || 'Pull up, we need one more player!';
     const cooldownKey = cleanCode ? `room:${cleanCode}` : `user:${senderKey}`;
 
@@ -35,25 +36,61 @@ export class DevContactService {
       };
     }
 
-    this.lastSummonByKey.set(cooldownKey, Date.now());
     const joinLink = cleanCode ? `${env.clientPublicUrl}/room/${cleanCode}` : env.clientPublicUrl;
-    const whatsappText = [
-      `🚨 AFTERHOURS SUMMON!`,
+    const alertBody = [
       `From: ${cleanName}`,
-      cleanCode ? `Room: ${cleanCode} (${payload.gameId ?? 'lounge'})` : `Room: Not created yet`,
+      cleanCode ? `Room: ${cleanCode} (${cleanGame})` : 'Room: Not created yet',
       `Note: "${cleanNote}"`,
-      `Join: ${joinLink}`,
+      `Tap to join: ${joinLink}`,
     ].join('\n');
 
-    // Send via CallMeBot WhatsApp webhook if configured
+    // Primary: Instant free phone push via ntfy.sh (Priority 4 = pop-over + sound)
+    if (env.devNtfyTopic) {
+      try {
+        const endpoint = `${env.devNtfyUrl}/${encodeURIComponent(env.devNtfyTopic)}`;
+        const title = cleanCode
+          ? `AfterHours Summon - Room ${cleanCode}`
+          : 'AfterHours Summon - Lonely Dev Needed';
+
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          body: alertBody,
+          headers: {
+            // Keep HTTP headers strictly ASCII; ntfy converts Tags shortcodes into emojis automatically
+            Title: title,
+            Priority: 'high',
+            Tags: 'rotating_light,video_game',
+            Click: joinLink,
+            Actions: `view, Join ${cleanCode || 'AfterHours'}, ${joinLink}`,
+          },
+        });
+        if (!res.ok) throw new Error(`ntfy status ${res.status}`);
+
+        this.lastSummonByKey.set(cooldownKey, Date.now());
+        return {
+          ok: true,
+          message: 'Push alert fired straight to the Dev’s phone! If he isn’t staring at a bug, he’ll pull up 👀',
+        };
+      } catch (err) {
+        console.error('[DevContactService] ntfy push failed:', err);
+        return {
+          ok: false,
+          message: 'Phone alert relay hiccuped — try sending a Gmail note in the other tab!',
+        };
+      }
+    }
+
+    // Optional fallback: CallMeBot WhatsApp if configured instead
     if (env.devWhatsappPhone && env.devCallmebotKey) {
       try {
         const url =
           `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(env.devWhatsappPhone)}` +
-          `&text=${encodeURIComponent(whatsappText)}` +
+          `&text=${encodeURIComponent(`🚨 AFTERHOURS SUMMON!\n${alertBody}`)}` +
           `&apikey=${encodeURIComponent(env.devCallmebotKey)}`;
         const res = await fetch(url);
         if (!res.ok) throw new Error(`WhatsApp webhook status ${res.status}`);
+
+        this.lastSummonByKey.set(cooldownKey, Date.now());
         return {
           ok: true,
           message: 'Ping fired straight to the Dev’s WhatsApp! If he isn’t staring at a bug, he’ll pull up 👀',
@@ -62,16 +99,17 @@ export class DevContactService {
         console.error('[DevContactService] WhatsApp ping failed:', err);
         return {
           ok: false,
-          message: 'WhatsApp carrier pigeon got lost — try sending a Gmail note instead!',
+          message: 'Ping relay got lost — try sending a Gmail note instead!',
         };
       }
     }
 
-    // Local/unconfigured fallback: prints to your server logs so you can test the flow immediately
-    console.log('\n[DEV SUMMON - ADD CALLMEBOT ENV VARS TO SEND TO WHATSAPP]\n' + whatsappText + '\n');
+    // Local/unconfigured fallback: prints cleanly in server terminal
+    this.lastSummonByKey.set(cooldownKey, Date.now());
+    console.log('\n[DEV SUMMON - SET DEV_NTFY_TOPIC IN .ENV FOR PHONE PUSH]\n' + alertBody + '\n');
     return {
       ok: true,
-      message: 'Dev signal logged! (Add CallMeBot keys in server .env to receive live WhatsApp pings.)',
+      message: 'Dev signal logged! (Add DEV_NTFY_TOPIC in server env to ping your phone live.)',
     };
   }
 
@@ -81,7 +119,6 @@ export class DevContactService {
       return { ok: false, message: 'Write at least a few words so the Dev knows what happened!' };
     }
 
-    // Rate limit to 3 submissions per hour per user
     const now = Date.now();
     const recent = (this.feedbackTimestamps.get(senderKey) ?? []).filter(
       (ts) => now - ts < FEEDBACK_WINDOW_MS
@@ -110,7 +147,6 @@ export class DevContactService {
       `Browser: ${dbg.userAgent ?? 'Unknown'}`,
     ].join('\n');
 
-    // Send straight to your Gmail via Resend REST API (free tier: 3,000 emails/month)
     if (env.resendApiKey && env.devEmail) {
       try {
         const res = await fetch('https://api.resend.com/emails', {

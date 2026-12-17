@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bug, Coffee, Flame, Lightbulb, MessageCircle, Send, X } from 'lucide-react';
+import { BellRing, Bug, Coffee, Flame, Lightbulb, Send, X } from 'lucide-react';
 import { FeedbackCategory } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
 import { ModalShell } from '../../ui/primitives/ModalShell';
@@ -38,7 +38,6 @@ export function TalkToDevModal({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // Keep room code & nickname synced when opened from inside a live room
   useEffect(() => {
     if (!open) return;
     setStatus(null);
@@ -111,7 +110,6 @@ export function TalkToDevModal({
         </PillButton>
       </div>
 
-      {/* Comedy backstory tucked cleanly inside the modal, never cluttering the main heading */}
       <div
         style={{
           padding: '10px 13px',
@@ -122,7 +120,7 @@ export function TalkToDevModal({
         }}
       >
         <strong>Plot twist:</strong> One lonely dev coded a 15-player party app because his friends kept
-        flaking on Mafia night. Short a player? <strong>Summon him to your room</strong>—or roast his bugs.
+        flaking on Mafia night. Short a player? <strong>Ring his phone live</strong>—or roast his bugs.
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
@@ -134,7 +132,7 @@ export function TalkToDevModal({
           }}
           style={{ justifyContent: 'center', fontSize: '0.76rem' }}
         >
-          <MessageCircle size={14} /> Summon (WhatsApp)
+          <BellRing size={14} /> Summon (Phone Ping)
         </PillButton>
         <PillButton
           active={tab === 'FEEDBACK'}
@@ -183,7 +181,7 @@ export function TalkToDevModal({
           </div>
 
           <input
-            placeholder="Quick message to his WhatsApp..."
+            placeholder="Quick message to ring his phone..."
             maxLength={160}
             value={note}
             onChange={(e) => setNote(e.target.value)}
@@ -192,7 +190,7 @@ export function TalkToDevModal({
           />
 
           <PillButton variant="primary" type="submit" disabled={busy} style={{ justifyContent: 'center' }}>
-            <Send size={14} /> {busy ? 'Paging Dev...' : 'Send Automatic WhatsApp Ping'}
+            <BellRing size={14} /> {busy ? 'Ringing Dev...' : 'Send Instant Phone Alert'}
           </PillButton>
         </form>
       ) : (
