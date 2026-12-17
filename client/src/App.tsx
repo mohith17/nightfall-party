@@ -25,21 +25,26 @@ export function App() {
   const navigate = useNavigate();
   const [exitedRoomCode, setExitedRoomCode] = useState<string | null>(null);
   const [adminSummonToast, setAdminSummonToast] = useState<AdminSummonAlert | null>(null);
+  const [toastReplyText, setToastReplyText] = useState('');
+  const [devReplyBanner, setDevReplyBanner] = useState<string | null>(null);
   const [publicTheme, setPublicTheme] = useState<ThemeId>(
     () => (localStorage.getItem('afterhours_public_theme') as ThemeId) || 'midnight-slate'
   );
 
-  // Live in-app summon toast for verified admin ("mohh")
   useEffect(() => {
     const onAdminSummon = (alert: AdminSummonAlert) => {
       setAdminSummonToast(alert);
-      window.setTimeout(() => {
-        setAdminSummonToast((curr) => (curr?.id === alert.id ? null : curr));
-      }, 15_000);
+      setToastReplyText('');
+    };
+    const onAdminReply = ({ fromName, text }: { fromName: string; text: string }) => {
+      setDevReplyBanner(`👑 ${fromName}: “${text}”`);
+      window.setTimeout(() => setDevReplyBanner(null), 9_000);
     };
     socket.on('dev:adminSummon', onAdminSummon);
+    socket.on('dev:adminReply', onAdminReply);
     return () => {
       socket.off('dev:adminSummon', onAdminSummon);
+      socket.off('dev:adminReply', onAdminReply);
     };
   }, []);
 
@@ -120,6 +125,15 @@ export function App() {
     navigate('/group', { replace: true });
   };
 
+  const sendToastReply = (customText?: string) => {
+    if (!adminSummonToast?.roomCode) return;
+    const text = (customText ?? toastReplyText).trim();
+    if (!text) return;
+    socket.emit('admin:replySummon', { roomCode: adminSummonToast.roomCode, text }, (res) => {
+      if (res.ok) setAdminSummonToast(null);
+    });
+  };
+
   return (
     <>
       {FEATURES.cursorSpotlight && <CursorSpotlight />}
@@ -136,7 +150,27 @@ export function App() {
         </div>
       )}
 
-      {/* Live Admin Summon Toast (shows when verified "mohh" is online) */}
+      {/* Shown to players when the Dev replies back to their Summon */}
+      {devReplyBanner && (
+        <div
+          className="bloomm-card"
+          style={{
+            position: 'fixed',
+            top: 16,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 96,
+            padding: '10px 16px',
+            borderColor: 'var(--accent)',
+            fontSize: '0.82rem',
+            fontWeight: 800,
+          }}
+        >
+          {devReplyBanner}
+        </div>
+      )}
+
+      {/* Live Admin Summon Toast with 1-Tap Quick Reply */}
       {adminSummonToast && (
         <div
           className="bloomm-card"
@@ -146,34 +180,69 @@ export function App() {
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 97,
-            padding: '10px 15px',
+            padding: '12px 15px',
             borderColor: '#f59e0b',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            maxWidth: '92vw',
+            display: 'grid',
+            gap: 8,
+            width: 'min(440px, 92vw)',
           }}
         >
-          <div style={{ fontSize: '0.8rem', fontWeight: 800 }}>
-            🚨 {adminSummonToast.fromName}: “{adminSummonToast.note}”
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <div style={{ fontSize: '0.8rem', fontWeight: 800 }}>
+              🚨 {adminSummonToast.fromName} ({adminSummonToast.roomCode || 'Home'}): “{adminSummonToast.note}”
+            </div>
+            <button
+              type="button"
+              onClick={() => setAdminSummonToast(null)}
+              className="bloomm-pill"
+              style={{ padding: '3px 8px', fontSize: '0.72rem' }}
+            >
+              ✕
+            </button>
           </div>
-          <a
-            href={adminSummonToast.joinUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="bloomm-btn-primary"
-            style={{ padding: '5px 11px', fontSize: '0.74rem', textDecoration: 'none', whiteSpace: 'nowrap' }}
-          >
-            Join {adminSummonToast.roomCode || 'Room'}
-          </a>
-          <button
-            type="button"
-            onClick={() => setAdminSummonToast(null)}
-            className="bloomm-pill"
-            style={{ padding: '4px 8px', fontSize: '0.72rem' }}
-          >
-            ✕
-          </button>
+
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <a
+              href={adminSummonToast.joinUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="bloomm-btn-primary"
+              style={{ padding: '5px 11px', fontSize: '0.73rem', textDecoration: 'none' }}
+            >
+              🚀 Join {adminSummonToast.roomCode || 'Room'}
+            </a>
+            {adminSummonToast.roomCode && (
+              <button
+                type="button"
+                onClick={() => sendToastReply('Heyy thanks for the invite, I’ll join real soon! 🔥')}
+                className="bloomm-pill"
+                style={{ padding: '5px 10px', fontSize: '0.72rem', borderColor: '#f59e0b' }}
+              >
+                ⚡ “Joining soon!”
+              </button>
+            )}
+          </div>
+
+          {adminSummonToast.roomCode && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendToastReply();
+              }}
+              style={{ display: 'flex', gap: 6 }}
+            >
+              <input
+                placeholder="Type a custom reply back to their room..."
+                value={toastReplyText}
+                onChange={(e) => setToastReplyText(e.target.value)}
+                className="bloomm-pill"
+                style={{ flex: 1, minWidth: 0, padding: '6px 10px', fontSize: '0.74rem', cursor: 'text' }}
+              />
+              <button type="submit" className="bloomm-btn-primary" style={{ padding: '6px 12px', fontSize: '0.74rem' }}>
+                Send
+              </button>
+            </form>
+          )}
         </div>
       )}
 

@@ -46,6 +46,11 @@ export interface ClientToServerEvents {
     payload: { pin: string; playerToken: string },
     ack: (res: { ok: boolean }) => void
   ) => void;
+  'admin:claimHost': () => void;
+  'admin:replySummon': (
+    payload: { roomCode: string; text: string },
+    ack: (res: DevActionResponse) => void
+  ) => void;
   'dev:summon': (payload: DevSummonPayload, ack: (res: DevActionResponse) => void) => void;
   'dev:feedback': (payload: DevFeedbackPayload, ack: (res: DevActionResponse) => void) => void;
   'room:create': (
@@ -112,6 +117,7 @@ export interface ServerToClientEvents {
   'voice:matrixUpdated': () => void;
   'voice:nudged': (payload: { fromName: string }) => void;
   'dev:adminSummon': (alert: AdminSummonAlert) => void;
+  'dev:adminReply': (payload: { fromName: string; text: string }) => void;
   'party:reaction': (payload: ReactionEvent) => void;
   'party:soundCue': (payload: SoundCueEvent) => void;
   'party:ghostOmen': (payload: GhostOmenEvent) => void;

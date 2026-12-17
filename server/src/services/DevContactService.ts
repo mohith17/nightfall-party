@@ -1,5 +1,3 @@
-import https from 'node:https';
-import http from 'node:http';
 import {
   AdminSummonAlert,
   DevActionResponse,
@@ -9,49 +7,24 @@ import {
 import { env } from '../config/env.js';
 
 const SUMMON_COOLDOWN_MS = 27 * 60 * 1000; // 27-minute cooldown per room/sender
+const REPLY_WINDOW_MS = 60 * 60 * 1000;    // Admin can reply to a summoning room for 60 mins
 const FEEDBACK_WINDOW_MS = 60 * 60 * 1000; // Max 3 Gmail reports per hour per sender
-
-// Sends an HTTPS/HTTP POST strictly over IPv4 (family: 4) so Render's shared IPv6 /64 subnet doesn't trip ntfy's 429 limit
-function postJsonIPv4(
-  targetUrl: string,
-  payload: Record<string, unknown>,
-  extraHeaders: Record<string, string> = {}
-): Promise<{ status: number; body: string }> {
-  return new Promise((resolve, reject) => {
-    const u = new URL(targetUrl);
-    const bodyStr = JSON.stringify(payload);
-    const transport = u.protocol === 'http:' ? http : https;
-
-    const req = transport.request(
-      {
-        hostname: u.hostname,
-        port: u.port || (u.protocol === 'http:' ? 80 : 443),
-        path: u.pathname + u.search,
-        method: 'POST',
-        family: 4, // Force IPv4 to bypass noisy cloud IPv6 /64 buckets
-        headers: {
-          'Content-Type': 'application/json',
-          'Content-Length': Buffer.byteLength(bodyStr),
-          ...extraHeaders,
-        },
-      },
-      (res) => {
-        let data = '';
-        res.on('data', (chunk) => (data += chunk));
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: data }));
-      }
-    );
-
-    req.setTimeout(8_000, () => req.destroy(new Error('ntfy request timed out')));
-    req.on('error', reject);
-    req.write(bodyStr);
-    req.end();
-  });
-}
 
 export class DevContactService {
   private lastSummonByKey = new Map<string, number>();
+  private summonReplyWindows = new Map<string, number>(); // roomCode -> expiresAt
   private feedbackTimestamps = new Map<string, number[]>();
+
+  // Only allows Admin to text a room that summoned them first
+  canReplyToRoom(roomCode: string): boolean {
+    const clean = roomCode.trim().toUpperCase();
+    const expiresAt = this.summonReplyWindows.get(clean) ?? 0;
+    if (Date.now() > expiresAt) {
+      this.summonReplyWindows.delete(clean);
+      return false;
+    }
+    return true;
+  }
 
   async handleSummon(
     senderKey: string,
@@ -92,7 +65,11 @@ export class DevContactService {
       timestamp: Date.now(),
     };
 
-    // 1. If verified admin ("mohh") is currently online on AfterHours, ping them directly in-app!
+    if (cleanCode) {
+      this.summonReplyWindows.set(cleanCode, Date.now() + REPLY_WINDOW_MS);
+    }
+
+    // 1. If verified admin ("mohh") is currently online, send straight into their game chatbox!
     if (deliverInAppToAdmin && deliverInAppToAdmin(alert)) {
       this.lastSummonByKey.set(cooldownKey, Date.now());
       return {
@@ -101,71 +78,38 @@ export class DevContactService {
       };
     }
 
-    const alertBody = [
+    // 2. Admin is offline -> Send clean summon email straight to Dev's Gmail via Resend
+    const emailBody = [
+      `🚨 AFTERHOURS SUMMON!`,
       `From: ${cleanName}`,
       cleanCode ? `Room: ${cleanCode} (${cleanGame})` : 'Room: Not created yet',
       `Note: "${cleanNote}"`,
-      `Join: ${joinUrl}`,
+      ``,
+      `Tap to join: ${joinUrl}`,
     ].join('\n');
 
-    // 2. Admin is offline -> Publish JSON to ntfy.sh root over forced IPv4
-    if (env.devNtfyTopic) {
-      try {
-        const headers: Record<string, string> = {};
-        if (env.devNtfyToken) headers.Authorization = `Bearer ${env.devNtfyToken}`;
-
-        const res = await postJsonIPv4(
-          env.devNtfyUrl,
-          {
-            topic: env.devNtfyTopic,
-            title: cleanCode ? `AfterHours Summon — Room ${cleanCode}` : 'AfterHours Summon',
-            message: alertBody,
-            priority: 4,
-            tags: ['rotating_light', 'video_game'],
-            click: joinUrl,
-            actions: [{ action: 'view', label: `Join ${cleanCode || 'AfterHours'}`, url: joinUrl }],
-          },
-          headers
-        );
-
-        if (res.status >= 200 && res.status < 300) {
-          this.lastSummonByKey.set(cooldownKey, Date.now());
-          return {
-            ok: true,
-            message: 'Push alert fired straight to the Dev’s phone! If he isn’t staring at a bug, he’ll pull up 👀',
-          };
-        }
-
-        // Log the exact ntfy JSON reason (e.g. 42908 daily IP quota) so we can see it clearly in Render
-        console.error(`[DevContactService] ntfy IPv4 failed (${res.status}): ${res.body.slice(0, 200)}`);
-      } catch (err) {
-        console.error('[DevContactService] ntfy IPv4 request error:', err);
-      }
-    }
-
-    // 3. Silent Gmail backup via Resend so summons still reach you even if Render's shared IPv4 hits 429
     if (env.resendApiKey && env.devEmail) {
       try {
         const subject = cleanCode
           ? `🚨 AfterHours Summon — Room ${cleanCode} (${cleanName})`
           : `🚨 AfterHours Summon from ${cleanName}`;
-        await this.sendResendEmail(subject, alertBody);
+        await this.sendResendEmail(subject, emailBody);
         this.lastSummonByKey.set(cooldownKey, Date.now());
         return {
           ok: true,
-          message: 'Alert sent to the Dev! If he isn’t staring at a bug, he’ll pull up 👀',
+          message: 'Invite emailed straight to the Dev’s Gmail! If he’s around, he’ll pull up 👀',
         };
       } catch (err) {
-        console.error('[DevContactService] Gmail summon fallback failed:', err);
-        return { ok: false, message: 'Alert relay hiccuped — try again in a minute!' };
+        console.error('[DevContactService] Gmail summon failed:', err);
+        return { ok: false, message: 'Mail relay hiccuped — try again in a minute!' };
       }
     }
 
     this.lastSummonByKey.set(cooldownKey, Date.now());
-    console.log('\n[DEV SUMMON LOGGED]\n' + alertBody + '\n');
+    console.log('\n[DEV SUMMON LOGGED]\n' + emailBody + '\n');
     return {
       ok: true,
-      message: 'Dev signal logged on server! (Add DEV_NTFY_TOPIC in server env to push to phone.)',
+      message: 'Dev signal logged on server! (Add RESEND_API_KEY + DEV_EMAIL in env to email Gmail.)',
     };
   }
 
@@ -219,7 +163,7 @@ export class DevContactService {
     console.log(`\n[DEV FEEDBACK]\n${subject}\n${bodyText}\n`);
     return {
       ok: true,
-      message: 'Feedback logged on server! (Add RESEND_API_KEY + DEV_EMAIL in .env to forward to Gmail.)',
+      message: 'Feedback logged on server! (Add RESEND_API_KEY + DEV_EMAIL in env to forward to Gmail.)',
     };
   }
 

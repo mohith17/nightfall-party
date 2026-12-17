@@ -38,7 +38,6 @@ const roomRegistry = new RoomRegistry(gameRegistry, io, (roomCode, matrix) => {
 });
 
 const socketToIdentity = new Map<string, { code: string; playerId: string }>();
-// Tracks verified admin ("mohh" with PIN 1123) tokens and their currently connected sockets
 const verifiedAdminTokens = new Set<string>();
 const onlineAdminSockets = new Map<string, string>(); // socket.id -> admin playerToken
 
@@ -60,7 +59,6 @@ const makePlayer = (id: string, name: string, isHost: boolean, isAdmin: boolean)
   isAdmin,
 });
 
-// Delivers summon alert directly to verified admin's game chatbox + live banner if they are online
 function deliverSummonToOnlineAdmin(alert: AdminSummonAlert): boolean {
   if (onlineAdminSockets.size === 0) return false;
 
@@ -69,16 +67,20 @@ function deliverSummonToOnlineAdmin(alert: AdminSummonAlert): boolean {
   const chatText = `${alert.fromName} summoned you${alert.roomCode ? ` to Room ${alert.roomCode} (${alert.gameId})` : ''}: "${alert.note}"`;
 
   for (const [sockId, adminToken] of onlineAdminSockets.entries()) {
-    // 1. Live top popup notification on admin's active screen
     io.to(sockId).emit('dev:adminSummon', alert);
 
-    // 2. Private message inside admin's active game chatbox (if currently inside a room)
     if (!notifiedTokens.has(adminToken)) {
       notifiedTokens.add(adminToken);
       const ident = socketToIdentity.get(sockId);
       const adminRoom = ident ? roomRegistry.getRoom(ident.code) : undefined;
       if (adminRoom) {
-        void adminRoom.pushAdminSummonToChat(adminToken, chatText, alert.joinUrl, label);
+        void adminRoom.pushAdminSummonToChat(
+          adminToken,
+          chatText,
+          alert.joinUrl,
+          label,
+          alert.roomCode || undefined
+        );
       }
     }
   }
@@ -96,7 +98,6 @@ io.on('connection', (socket) => {
   const bindIdentity = (code: string, playerId: string) => {
     socketToIdentity.set(socket.id, { code, playerId });
     void socket.join(playerId);
-    // Keep admin presence active if this verified token reconnects
     if (verifiedAdminTokens.has(playerId)) {
       onlineAdminSockets.set(socket.id, playerId);
     }
@@ -121,7 +122,6 @@ io.on('connection', (socket) => {
     ack(roomRegistry.listPublicRooms());
   });
 
-  // Server-side Admin PIN check for nickname "mohh"
   socket.on('admin:verifyPin', ({ pin, playerToken }, ack) => {
     const ok = pin.trim() === env.adminPin;
     if (ok && playerToken) {
@@ -129,6 +129,33 @@ io.on('connection', (socket) => {
       onlineAdminSockets.set(socket.id, playerToken);
     }
     ack({ ok });
+  });
+
+  // Verified Admin can claim Host inside their current room anytime
+  socket.on('admin:claimHost', () => {
+    if (!onlineAdminSockets.has(socket.id)) return;
+    void getRoom()?.claimAdminHost(myPlayerId());
+  });
+
+  // Verified Admin can reply ONLY to a room that summoned them first
+  socket.on('admin:replySummon', async ({ roomCode, text }, ack) => {
+    if (!onlineAdminSockets.has(socket.id)) {
+      return ack({ ok: false, message: 'Admin verification required.' });
+    }
+    const cleanCode = roomCode.trim().toUpperCase().slice(0, 4);
+    const cleanText = text.trim().slice(0, 220);
+    if (!cleanCode || !cleanText) {
+      return ack({ ok: false, message: 'Write a quick reply first!' });
+    }
+    if (!devContact.canReplyToRoom(cleanCode)) {
+      return ack({ ok: false, message: 'You can only reply to rooms that summoned you first.' });
+    }
+    const targetRoom = roomRegistry.getRoom(cleanCode);
+    if (!targetRoom) {
+      return ack({ ok: false, message: `Room ${cleanCode} is no longer open.` });
+    }
+    await targetRoom.pushDevReply('Dev (mohh)', cleanText);
+    ack({ ok: true, message: `Reply delivered to Room ${cleanCode}!` });
   });
 
   socket.on('dev:summon', async (payload, ack) => {

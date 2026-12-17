@@ -1,4 +1,4 @@
-import { Bot, Clock, Crown, Globe, Lock, Play, UserCheck, Users, Zap } from 'lucide-react';
+import { Bot, Clock, Crown, Globe, Lock, Play, Shield, UserCheck, Users, Zap } from 'lucide-react';
 import { ChaosMutatorId, RoomState } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
 import { GlassCard } from '../../ui/primitives/GlassCard';
@@ -34,6 +34,7 @@ export function LobbyView({
 }: LobbyViewProps) {
   const me = room.players.find((p) => p.id === myId);
   const amIHost = Boolean(me?.isHost);
+  const amIAdmin = Boolean(me?.isAdmin);
   const isMafia = room.gameId === 'mafia';
 
   const pendingReturn = room.players.filter((p) => p.isConnected && p.readyInLobby === false);
@@ -116,11 +117,7 @@ export function LobbyView({
           {room.conductorMode === 'HUMAN' && (
             <PillButton
               onClick={() => socket.emit('room:claimConductor')}
-              style={{
-                fontWeight: 800,
-                borderColor: 'var(--accent)',
-                color: 'var(--accent)',
-              }}
+              style={{ fontWeight: 800, borderColor: 'var(--accent)', color: 'var(--accent)' }}
             >
               <Crown size={15} /> {me?.isConductor ? 'Conductor' : 'Claim Crown'}
             </PillButton>
@@ -128,6 +125,16 @@ export function LobbyView({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginLeft: 'auto', flexWrap: 'wrap' }}>
+          {/* Admin Override: Verified "mohh" can claim Host role if needed */}
+          {amIAdmin && !amIHost && (
+            <PillButton
+              onClick={() => socket.emit('admin:claimHost')}
+              style={{ fontSize: '0.76rem', borderColor: '#f59e0b', color: '#f59e0b', fontWeight: 800 }}
+            >
+              <Shield size={14} /> Claim Host
+            </PillButton>
+          )}
+
           {amIHost && (
             <PillButton
               active={room.isPublic}
@@ -139,13 +146,12 @@ export function LobbyView({
               {room.isPublic ? 'Public Hub' : 'Private'}
             </PillButton>
           )}
+
           {isMafia && (
             <PillButton
               active={activeMutator !== 'NONE'}
               onClick={onOpenChaosModal}
-              style={{
-                color: activeMutator !== 'NONE' ? 'var(--accent)' : 'var(--text-primary)',
-              }}
+              style={{ color: activeMutator !== 'NONE' ? 'var(--accent)' : 'var(--text-primary)' }}
             >
               <Zap size={15} /> {CHAOS_LABELS[activeMutator]}
             </PillButton>

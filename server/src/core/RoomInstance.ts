@@ -24,6 +24,7 @@ import {
   emitPersonalizedRoomSync,
   GAME_LABELS,
   getAlivePlayerIds,
+  reclaimReservedAdminName,
   syncHostShieldToEngine,
 } from './RoomLifecycleHelper.js';
 
@@ -120,6 +121,23 @@ export class RoomInstance {
     return this.queue.enqueue(async () => {
       const cleanName = player.name.trim() || 'Guest';
       const normalized = cleanName.toLowerCase();
+
+      // If verified Admin ("mohh") joins and an imposter holds "mohh", hash-rename the imposter!
+      const renamed = reclaimReservedAdminName(this.state.players, { ...player, name: cleanName });
+      if (renamed) {
+        if (this.gameState) {
+          (this.engine as { syncPlayerNames?: (s: unknown, names: Record<string, string>) => void })
+            .syncPlayerNames?.(this.gameState, { [renamed.imposterId]: renamed.renamedTo });
+        }
+        this.chatAndPolls.pushSystemMessage(
+          '👑 Admin Arrived',
+          `The real mohh joined! Imposter renamed to ${renamed.renamedTo} 😂`
+        );
+      }
+
+      if (this.state.players.some((p) => p.id !== player.id && p.name.trim().toLowerCase() === normalized)) {
+        throw new Error(`Nickname "${cleanName}" is already taken in this lobby!`);
+      }
       if (this.state.players.some((p) => p.id !== player.id && p.name.trim().toLowerCase() === normalized)) {
         throw new Error(`Nickname "${cleanName}" is already taken in this lobby!`);
       }
@@ -339,11 +357,52 @@ export class RoomInstance {
     });
   }
 
+  // async pushAdminSummonToChat(
+  //   adminPlayerId: string,
+  //   text: string,
+  //   actionUrl?: string,
+  //   actionLabel?: string
+  // ): Promise<void> {
+  //   return this.queue.enqueue(async () => {
+  //     if (!this.state.players.some((p) => p.id === adminPlayerId && p.isAdmin)) return;
+  //     this.chatAndPolls.pushPrivateAdminMessage(
+  //       adminPlayerId,
+  //       '🚨 Summon Ping',
+  //       text,
+  //       actionUrl,
+  //       actionLabel
+  //     );
+  //     this.broadcastSync(false);
+  //   });
+  // }
+
+  async claimAdminHost(requesterId: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      const admin = this.state.players.find((p) => p.id === requesterId && p.isAdmin);
+      if (!admin || admin.isHost) return;
+      this.state.players.forEach((p) => (p.isHost = p.id === admin.id));
+      syncHostShieldToEngine(this.state.players, this.engine, this.gameState);
+      this.chatAndPolls.pushSystemMessage('👑 Admin', `${admin.name} claimed the Host crown.`);
+      this.broadcastSync(false);
+    });
+  }
+
+  async pushDevReply(fromName: string, text: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      this.chatAndPolls.pushSystemMessage(`👑 ${fromName}`, text);
+      for (const p of this.state.players) {
+        this.io.to(p.id).emit('dev:adminReply', { fromName, text });
+      }
+      this.broadcastSync(false);
+    });
+  }
+
   async pushAdminSummonToChat(
     adminPlayerId: string,
     text: string,
     actionUrl?: string,
-    actionLabel?: string
+    actionLabel?: string,
+    summonRoomCode?: string
   ): Promise<void> {
     return this.queue.enqueue(async () => {
       if (!this.state.players.some((p) => p.id === adminPlayerId && p.isAdmin)) return;
@@ -352,7 +411,8 @@ export class RoomInstance {
         '🚨 Summon Ping',
         text,
         actionUrl,
-        actionLabel
+        actionLabel,
+        summonRoomCode
       );
       this.broadcastSync(false);
     });

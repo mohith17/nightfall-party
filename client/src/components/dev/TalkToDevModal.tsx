@@ -120,7 +120,7 @@ export function TalkToDevModal({
         }}
       >
         <strong>Plot twist:</strong> One lonely dev coded a 15-player party app because his friends kept
-        flaking on Mafia night. Short a player? <strong>Ring his phone live</strong>—or roast his bugs.
+        flaking on Mafia night. Short a player? <strong>Summon him live</strong>—or roast his bugs.
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
@@ -132,7 +132,7 @@ export function TalkToDevModal({
           }}
           style={{ justifyContent: 'center', fontSize: '0.76rem' }}
         >
-          <BellRing size={14} /> Summon (Phone Ping)
+          <BellRing size={14} /> Summon Dev
         </PillButton>
         <PillButton
           active={tab === 'FEEDBACK'}
@@ -181,7 +181,7 @@ export function TalkToDevModal({
           </div>
 
           <input
-            placeholder="Quick message to ring his phone..."
+            placeholder="Quick invite message for the Dev..."
             maxLength={160}
             value={note}
             onChange={(e) => setNote(e.target.value)}
@@ -190,7 +190,7 @@ export function TalkToDevModal({
           />
 
           <PillButton variant="primary" type="submit" disabled={busy} style={{ justifyContent: 'center' }}>
-            <BellRing size={14} /> {busy ? 'Ringing Dev...' : 'Send Instant Phone Alert'}
+            <BellRing size={14} /> {busy ? 'Paging Dev...' : 'Send Room Invite to Dev'}
           </PillButton>
         </form>
       ) : (

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { Server } from 'socket.io';
 import {
   ChaosStateSnapshot,
@@ -49,6 +50,32 @@ export function createInitialRoomState(
   };
 }
 
+// If verified Admin ("mohh") joins a room where someone else took "mohh",
+// rename the imposter to a unique random hash (re-rolling if that hash already exists)
+export function reclaimReservedAdminName(
+  players: Player[],
+  joiningPlayer: Player
+): { imposterId: string; renamedTo: string } | null {
+  if (!joiningPlayer.isAdmin || joiningPlayer.name.trim().toLowerCase() !== 'mohh') {
+    return null;
+  }
+
+  const imposter = players.find(
+    (p) => p.id !== joiningPlayer.id && p.name.trim().toLowerCase() === 'mohh'
+  );
+  if (!imposter) return null;
+
+  const takenNames = new Set(players.map((p) => p.name.trim().toLowerCase()));
+  let hashedName = '';
+  do {
+    const hash = randomBytes(2).toString('hex'); // 4-char random hex hash, e.g. "7f2a"
+    hashedName = `mohh_${hash}`;
+  } while (takenNames.has(hashedName));
+
+  imposter.name = hashedName;
+  return { imposterId: imposter.id, renamedTo: hashedName };
+}
+
 // Keeps the host shield synced ONLY when the room host is verified admin "mohh"
 export function syncHostShieldToEngine(
   players: Player[],
@@ -85,7 +112,6 @@ export function getAlivePlayerIds(
     .map((p) => p.id);
 }
 
-// Emits a tailored payload to every player so nobody ever receives another player's secret role or chat
 export function emitPersonalizedRoomSync(params: {
   io: Server<ClientToServerEvents, ServerToClientEvents>;
   state: RoomState;

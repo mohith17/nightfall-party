@@ -35,6 +35,8 @@ export function ChatAndPollDrawer({
   const [question, setQuestion] = useState('');
   const [opt1, setOpt1] = useState('Yes');
   const [opt2, setOpt2] = useState('No');
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [replySentStatus, setReplySentStatus] = useState<Record<string, string>>({});
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   const amIHost = players.some((p) => p.id === myId && p.isHost);
@@ -78,6 +80,15 @@ export function ChatAndPollDrawer({
     socket.emit('chat:edit', { messageId, text: editDraft });
     setEditingId(null);
     setEditDraft('');
+  };
+
+  const sendSummonReply = (messageId: string, roomCode: string, textOverride?: string) => {
+    const replyText = (textOverride ?? replyDrafts[messageId] ?? '').trim();
+    if (!replyText) return;
+    socket.emit('admin:replySummon', { roomCode, text: replyText }, (res) => {
+      setReplySentStatus((prev) => ({ ...prev, [messageId]: res.message }));
+      if (res.ok) setReplyDrafts((prev) => ({ ...prev, [messageId]: '' }));
+    });
   };
 
   const createCustomPoll = (e: React.FormEvent) => {
@@ -385,6 +396,48 @@ export function ChatAndPollDrawer({
                               >
                                 {m.actionLabel ?? 'Open Room Link'}
                               </a>
+                            )}
+                            {m.channel === 'ADMIN' && m.summonRoomCode && (
+                              <div style={{ display: 'grid', gap: 5, marginTop: 7 }}>
+                                <div style={{ display: 'flex', gap: 5 }}>
+                                  <input
+                                    placeholder={`Reply to Room ${m.summonRoomCode}...`}
+                                    value={replyDrafts[m.id] ?? ''}
+                                    onChange={(e) =>
+                                      setReplyDrafts((prev) => ({ ...prev, [m.id]: e.target.value }))
+                                    }
+                                    className="bloomm-pill"
+                                    style={{ flex: 1, minWidth: 0, padding: '4px 9px', fontSize: '0.72rem', cursor: 'text' }}
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => sendSummonReply(m.id, m.summonRoomCode!)}
+                                    className="bloomm-btn-primary"
+                                    style={{ padding: '4px 9px', fontSize: '0.72rem' }}
+                                  >
+                                    Reply
+                                  </button>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    sendSummonReply(
+                                      m.id,
+                                      m.summonRoomCode!,
+                                      'Heyy thanks for the invite, I’ll join real soon! 🔥'
+                                    )
+                                  }
+                                  className="bloomm-pill"
+                                  style={{ padding: '3px 9px', fontSize: '0.68rem', justifySelf: 'start' }}
+                                >
+                                  ⚡ Quick: “Thanks for the invite, joining soon!”
+                                </button>
+                                {replySentStatus[m.id] && (
+                                  <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#16a34a' }}>
+                                    {replySentStatus[m.id]}
+                                    </div>
+                                )}
+                              </div>
                             )}
                           </div>
                         )}

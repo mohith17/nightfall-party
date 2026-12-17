@@ -34,13 +34,14 @@ export class RoomChatAndPollManager {
     if (this.chatLog.length > 100) this.chatLog.shift();
   }
 
-  // Private admin-only chatbox alert (includes clickable room invite link)
+  // Private admin-only chatbox alert (includes clickable room link & direct reply code)
   pushPrivateAdminMessage(
     targetPlayerId: string,
     senderName: string,
     text: string,
     actionUrl?: string,
-    actionLabel?: string
+    actionLabel?: string,
+    summonRoomCode?: string
   ): void {
     this.chatLog.push({
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -52,6 +53,7 @@ export class RoomChatAndPollManager {
       targetPlayerId,
       actionUrl,
       actionLabel,
+      summonRoomCode,
     });
     if (this.chatLog.length > 100) this.chatLog.shift();
   }

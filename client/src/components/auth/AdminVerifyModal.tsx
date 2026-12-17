@@ -38,17 +38,17 @@ export function AdminVerifyModal({ open, onCancel, onResolved }: AdminVerifyModa
         sessionStorage.setItem('afterhours_admin_verified', '1');
         onResolved(true);
       } else {
-        setErrorText('Wrong password — nice try! You can retry or continue as a regular player.');
+        setErrorText('Wrong password — nice try! Retry or continue as a regular player.');
         setPin('');
       }
     });
   };
 
   return (
-    <ModalShell open={open} onClose={onCancel} maxWidth={390} zIndex={96}>
+    <ModalShell open={open} onClose={onCancel} maxWidth={410} zIndex={96}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 900, color: 'var(--accent)' }}>
-          <ShieldCheck size={17} /> NICKNAME CHECK
+          <ShieldCheck size={17} /> RESERVED NICKNAME
         </div>
         <PillButton onClick={onCancel} style={{ padding: '4px 8px' }}>
           <X size={14} />
@@ -57,9 +57,23 @@ export function AdminVerifyModal({ open, onCancel, onResolved }: AdminVerifyModa
 
       {step === 'ASK' ? (
         <div style={{ display: 'grid', gap: 12 }}>
-          <div style={{ fontSize: '0.88rem', fontWeight: 700, lineHeight: 1.45 }}>
-            Hold up — <strong>mohh</strong> is the Dev’s nickname. Are you the Admin?
+          <div style={{ fontSize: '0.86rem', fontWeight: 700, lineHeight: 1.5 }}>
+            <strong>mohh</strong> is a reserved Game Admin nickname!
           </div>
+          <div
+            style={{
+              padding: '9px 12px',
+              borderRadius: 12,
+              background: 'var(--accent-soft)',
+              fontSize: '0.78rem',
+              lineHeight: 1.45,
+            }}
+          >
+            You can still play as <strong>mohh</strong>, but fair warning: if someone summons the real
+            Admin to your party, your name will automatically morph into a random hash (like{' '}
+            <code>mohh_a7f2</code>) 😂
+          </div>
+          <div style={{ fontSize: '0.82rem', fontWeight: 700 }}>Are you the Game Admin?</div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             <PillButton onClick={() => onResolved(false)} style={{ justifyContent: 'center', fontSize: '0.78rem' }}>
               <User size={14} /> No, Just Playing
@@ -76,7 +90,7 @@ export function AdminVerifyModal({ open, onCancel, onResolved }: AdminVerifyModa
       ) : (
         <form onSubmit={submitPin} style={{ display: 'grid', gap: 10 }}>
           <div style={{ fontSize: '0.84rem', fontWeight: 700 }}>
-            Enter Admin password to mark yourself online:
+            Enter Admin password to claim reserved powers:
           </div>
           <input
             autoFocus

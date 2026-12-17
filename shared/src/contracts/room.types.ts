@@ -45,6 +45,7 @@ export interface ChatMessage {
   targetPlayerId?: string;  // Restricts private admin alerts strictly to verified admin
   actionUrl?: string;       // Clickable room invite link rendered inside the chatbox
   actionLabel?: string;
+  summonRoomCode?: string;  // Room code that summoned the Dev (enables direct reply)
 }
 
 export interface RoomPoll {
