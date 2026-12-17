@@ -8,12 +8,15 @@ import { PillButton } from '../ui/primitives/PillButton';
 import { GAME_MODES, GameModeSelector } from '../components/home/GameModeSelector';
 import { GameRulesModal } from '../components/home/GameRulesModal';
 import { ServerStatsModal } from '../components/home/ServerStatsModal';
+import { AdminVerifyModal } from '../components/auth/AdminVerifyModal';
 
 function getInviteCodeFromUrl(): string {
   if (typeof window === 'undefined') return '';
   const param = new URLSearchParams(window.location.search).get('room') ?? '';
   return param.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4);
 }
+
+type PendingAction = { kind: 'CREATE'; startInLounge: boolean } | { kind: 'JOIN' };
 
 export function HomePage() {
   const saved = getSavedRoom();
@@ -37,6 +40,7 @@ export function HomePage() {
   const [msg, setMsg] = useState('');
   const [connected, setConnected] = useState(socket.connected);
   const [connError, setConnError] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
 
   const fetchServerStats = useCallback(() => {
     if (!socket.connected) return;
@@ -83,13 +87,7 @@ export function HomePage() {
 
   const selectedGameObj = GAME_MODES.find((g) => g.id === selectedGame) ?? GAME_MODES[0];
 
-  const launchRoom = (startInLounge: boolean) => {
-    if (!name.trim()) return setMsg('Enter your nickname first');
-    if (!startInLounge && !selectedGameObj.available) return;
-    if (!socket.connected) {
-      return setMsg(`Still connecting to ${SERVER_URL} — wait a few seconds if Render is waking up.`);
-    }
-
+  const executeLaunchRoom = (startInLounge: boolean) => {
     setBusy(true);
     setMsg('');
     const timer = window.setTimeout(() => {
@@ -119,12 +117,7 @@ export function HomePage() {
     );
   };
 
-  const joinRoom = () => {
-    if (!name.trim() || !code.trim()) return setMsg('Enter nickname and 4-letter room code');
-    if (!socket.connected) {
-      return setMsg(`Still connecting to ${SERVER_URL} — wait a few seconds if Render is waking up.`);
-    }
-
+  const executeJoinRoom = () => {
     setBusy(true);
     setMsg('');
     const timer = window.setTimeout(() => {
@@ -146,6 +139,26 @@ export function HomePage() {
         }
       }
     );
+  };
+
+  // Intercept nickname "mohh" to show the Admin verification popup once per session
+  const runWithAdminCheck = (action: PendingAction) => {
+    if (!name.trim()) return setMsg('Enter your nickname first');
+    if (action.kind === 'JOIN' && !code.trim()) return setMsg('Enter nickname and 4-letter room code');
+    if (action.kind === 'CREATE' && !action.startInLounge && !selectedGameObj.available) return;
+    if (!socket.connected) {
+      return setMsg(`Still connecting to ${SERVER_URL} — wait a few seconds if Render is waking up.`);
+    }
+
+    const isMohh = name.trim().toLowerCase() === 'mohh';
+    const alreadyVerified = sessionStorage.getItem('afterhours_admin_verified') === '1';
+    if (isMohh && !alreadyVerified) {
+      setPendingAction(action);
+      return;
+    }
+
+    if (action.kind === 'CREATE') executeLaunchRoom(action.startInLounge);
+    else executeJoinRoom();
   };
 
   return (
@@ -245,16 +258,15 @@ export function HomePage() {
             <PillButton
               variant="primary"
               disabled={busy}
-              onClick={() => launchRoom(false)}
+              onClick={() => runWithAdminCheck({ kind: 'CREATE', startInLounge: false })}
               style={{ justifyContent: 'center' }}
             >
               <Users size={15} /> {busy ? 'Creating...' : `Play ${selectedGameObj.title.split(':')[0]}`}
             </PillButton>
 
-            {/* 1-Tap Hangout Lounge Entry */}
             <PillButton
               disabled={busy}
-              onClick={() => launchRoom(true)}
+              onClick={() => runWithAdminCheck({ kind: 'CREATE', startInLounge: true })}
               style={{ justifyContent: 'center', borderColor: 'var(--accent)', color: 'var(--accent)' }}
             >
               <Sofa size={15} /> Go to Lounge
@@ -270,7 +282,11 @@ export function HomePage() {
               className="bloomm-pill"
               style={{ width: 110, justifyContent: 'center', textAlign: 'center', letterSpacing: 2, cursor: 'text' }}
             />
-            <PillButton disabled={busy} onClick={joinRoom} style={{ flex: 1, justifyContent: 'center' }}>
+            <PillButton
+              disabled={busy}
+              onClick={() => runWithAdminCheck({ kind: 'JOIN' })}
+              style={{ flex: 1, justifyContent: 'center' }}
+            >
               Join Existing Room
             </PillButton>
           </div>
@@ -278,6 +294,18 @@ export function HomePage() {
           {msg && <p style={{ color: 'var(--accent)', fontSize: '0.84rem', fontWeight: 600 }}>{msg}</p>}
         </div>
       </GlassCard>
+
+      <AdminVerifyModal
+        open={Boolean(pendingAction)}
+        onCancel={() => setPendingAction(null)}
+        onResolved={() => {
+          const act = pendingAction;
+          setPendingAction(null);
+          if (!act) return;
+          if (act.kind === 'CREATE') executeLaunchRoom(act.startInLounge);
+          else executeJoinRoom();
+        }}
+      />
 
       <ServerStatsModal
         open={statsModalOpen}

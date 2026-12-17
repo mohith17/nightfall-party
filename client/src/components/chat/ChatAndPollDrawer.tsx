@@ -298,15 +298,18 @@ export function ChatAndPollDrawer({
                           borderRadius: 12,
                           wordBreak: 'break-word',
                           background:
-                            m.channel === 'MAFIA'
-                              ? 'rgba(225, 29, 72, 0.14)'
-                              : m.channel === 'DOCTOR'
-                                ? 'rgba(16, 185, 129, 0.14)'
-                                : m.channel === 'DETECTIVE'
-                                  ? 'rgba(56, 189, 248, 0.14)'
-                                  : m.channel === 'GHOST'
-                                    ? 'rgba(99, 102, 241, 0.14)'
-                                    : 'var(--bg-pill)',
+                            m.channel === 'ADMIN'
+                              ? 'rgba(245, 158, 11, 0.2)'
+                              : m.channel === 'MAFIA'
+                                ? 'rgba(225, 29, 72, 0.14)'
+                                : m.channel === 'DOCTOR'
+                                  ? 'rgba(16, 185, 129, 0.14)'
+                                  : m.channel === 'DETECTIVE'
+                                    ? 'rgba(56, 189, 248, 0.14)'
+                                    : m.channel === 'GHOST'
+                                      ? 'rgba(99, 102, 241, 0.14)'
+                                      : 'var(--bg-pill)',
+                          border: m.channel === 'ADMIN' ? '1px solid #f59e0b' : undefined,
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
@@ -363,7 +366,27 @@ export function ChatAndPollDrawer({
                             </button>
                           </div>
                         ) : (
-                          <div style={{ marginTop: 2 }}>{m.text}</div>
+                          <div style={{ marginTop: 2 }}>
+                            <div>{m.text}</div>
+                            {m.actionUrl && (
+                              <a
+                                href={m.actionUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="bloomm-pill"
+                                style={{
+                                  marginTop: 6,
+                                  padding: '4px 10px',
+                                  fontSize: '0.72rem',
+                                  textDecoration: 'none',
+                                  borderColor: 'var(--accent)',
+                                  color: 'var(--accent)',
+                                }}
+                              >
+                                {m.actionLabel ?? 'Open Room Link'}
+                              </a>
+                            )}
+                          </div>
                         )}
                       </div>
                     );

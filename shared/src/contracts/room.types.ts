@@ -1,7 +1,7 @@
 export type ThemeId = 'pastel-cream' | 'burgundy-noir' | 'midnight-slate';
 export type ConductorMode = 'SYSTEM' | 'HUMAN';
 export type RoomStatus = 'LOBBY' | 'IN_GAME';
-export type ChatChannel = 'PUBLIC' | 'MAFIA' | 'DOCTOR' | 'DETECTIVE' | 'GHOST';
+export type ChatChannel = 'PUBLIC' | 'MAFIA' | 'DOCTOR' | 'DETECTIVE' | 'GHOST' | 'ADMIN';
 
 export type VoiceHealthStatus =
   | 'HEALTHY'
@@ -28,6 +28,7 @@ export interface Player {
   isConductor: boolean;
   isConnected: boolean;
   isMuted: boolean;
+  isAdmin?: boolean;        // True ONLY after verifying the admin PIN on the server
   inWaitingLounge?: boolean;
   readyInLobby?: boolean;
   voiceHealth?: VoiceHealthStatus;
@@ -41,6 +42,9 @@ export interface ChatMessage {
   channel: ChatChannel;
   timestamp: number;
   edited?: boolean;
+  targetPlayerId?: string;  // Restricts private admin alerts strictly to verified admin
+  actionUrl?: string;       // Clickable room invite link rendered inside the chatbox
+  actionLabel?: string;
 }
 
 export interface RoomPoll {
@@ -62,14 +66,13 @@ export interface RoomState {
   theme: ThemeId;
   conductorMode: ConductorMode;
   status: RoomStatus;
-  isPublic: boolean;        // If true, appears on /hub Live Lounges
-  startedInLounge: boolean; // True when created via "Go to Lounge"
+  isPublic: boolean;
+  startedInLounge: boolean;
   players: Player[];
   maxPlayers: number;
   mafiaSettings: MafiaSettings;
 }
 
-// Public-safe summary shown on the /hub directory (never leaks secret game state)
 export interface PublicRoomSummary {
   code: string;
   gameId: string;

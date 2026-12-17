@@ -1,18 +1,63 @@
+import https from 'node:https';
+import http from 'node:http';
 import {
+  AdminSummonAlert,
   DevActionResponse,
   DevFeedbackPayload,
   DevSummonPayload,
 } from '@nightfall/shared';
 import { env } from '../config/env.js';
 
-const SUMMON_COOLDOWN_MS = 15 * 60 * 1000; // 15-min cooldown per room/sender to stop spam
-const FEEDBACK_WINDOW_MS = 60 * 60 * 1000; // Max 3 emails per hour per sender
+const SUMMON_COOLDOWN_MS = 27 * 60 * 1000; // 27-minute cooldown per room/sender
+const FEEDBACK_WINDOW_MS = 60 * 60 * 1000; // Max 3 Gmail reports per hour per sender
+
+// Sends an HTTPS/HTTP POST strictly over IPv4 (family: 4) so Render's shared IPv6 /64 subnet doesn't trip ntfy's 429 limit
+function postJsonIPv4(
+  targetUrl: string,
+  payload: Record<string, unknown>,
+  extraHeaders: Record<string, string> = {}
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const u = new URL(targetUrl);
+    const bodyStr = JSON.stringify(payload);
+    const transport = u.protocol === 'http:' ? http : https;
+
+    const req = transport.request(
+      {
+        hostname: u.hostname,
+        port: u.port || (u.protocol === 'http:' ? 80 : 443),
+        path: u.pathname + u.search,
+        method: 'POST',
+        family: 4, // Force IPv4 to bypass noisy cloud IPv6 /64 buckets
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(bodyStr),
+          ...extraHeaders,
+        },
+      },
+      (res) => {
+        let data = '';
+        res.on('data', (chunk) => (data += chunk));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: data }));
+      }
+    );
+
+    req.setTimeout(8_000, () => req.destroy(new Error('ntfy request timed out')));
+    req.on('error', reject);
+    req.write(bodyStr);
+    req.end();
+  });
+}
 
 export class DevContactService {
   private lastSummonByKey = new Map<string, number>();
   private feedbackTimestamps = new Map<string, number[]>();
 
-  async handleSummon(senderKey: string, payload: DevSummonPayload): Promise<DevActionResponse> {
+  async handleSummon(
+    senderKey: string,
+    payload: DevSummonPayload,
+    deliverInAppToAdmin?: (alert: AdminSummonAlert) => boolean
+  ): Promise<DevActionResponse> {
     if (!env.devAvailable) {
       return {
         ok: false,
@@ -32,84 +77,95 @@ export class DevContactService {
       const mins = Math.ceil(remainingMs / 60_000);
       return {
         ok: false,
-        message: `Easy! Dev was already pinged — wait ${mins}m before summoning him again.`,
+        message: `Easy! Dev was already pinged — you can summon him again in ${mins}m.`,
       };
     }
 
-    const joinLink = cleanCode ? `${env.clientPublicUrl}/room/${cleanCode}` : env.clientPublicUrl;
+    const joinUrl = cleanCode ? `${env.clientPublicUrl}/room/${cleanCode}` : env.clientPublicUrl;
+    const alert: AdminSummonAlert = {
+      id: `summon-${Date.now()}`,
+      fromName: cleanName,
+      roomCode: cleanCode,
+      gameId: cleanGame,
+      note: cleanNote,
+      joinUrl,
+      timestamp: Date.now(),
+    };
+
+    // 1. If verified admin ("mohh") is currently online on AfterHours, ping them directly in-app!
+    if (deliverInAppToAdmin && deliverInAppToAdmin(alert)) {
+      this.lastSummonByKey.set(cooldownKey, Date.now());
+      return {
+        ok: true,
+        message: 'Dev is online right now! Fired your room link straight into his game chat 👀',
+      };
+    }
+
     const alertBody = [
       `From: ${cleanName}`,
       cleanCode ? `Room: ${cleanCode} (${cleanGame})` : 'Room: Not created yet',
       `Note: "${cleanNote}"`,
-      `Tap to join: ${joinLink}`,
+      `Join: ${joinUrl}`,
     ].join('\n');
 
-    // Primary: Instant free phone push via ntfy.sh (Priority 4 = pop-over + sound)
+    // 2. Admin is offline -> Publish JSON to ntfy.sh root over forced IPv4
     if (env.devNtfyTopic) {
       try {
-        const endpoint = `${env.devNtfyUrl}/${encodeURIComponent(env.devNtfyTopic)}`;
-        const title = cleanCode
-          ? `AfterHours Summon - Room ${cleanCode}`
-          : 'AfterHours Summon - Lonely Dev Needed';
+        const headers: Record<string, string> = {};
+        if (env.devNtfyToken) headers.Authorization = `Bearer ${env.devNtfyToken}`;
 
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          body: alertBody,
-          headers: {
-            // Keep HTTP headers strictly ASCII; ntfy converts Tags shortcodes into emojis automatically
-            Title: title,
-            Priority: 'high',
-            Tags: 'rotating_light,video_game',
-            Click: joinLink,
-            Actions: `view, Join ${cleanCode || 'AfterHours'}, ${joinLink}`,
+        const res = await postJsonIPv4(
+          env.devNtfyUrl,
+          {
+            topic: env.devNtfyTopic,
+            title: cleanCode ? `AfterHours Summon — Room ${cleanCode}` : 'AfterHours Summon',
+            message: alertBody,
+            priority: 4,
+            tags: ['rotating_light', 'video_game'],
+            click: joinUrl,
+            actions: [{ action: 'view', label: `Join ${cleanCode || 'AfterHours'}`, url: joinUrl }],
           },
-        });
-        if (!res.ok) throw new Error(`ntfy status ${res.status}`);
+          headers
+        );
 
-        this.lastSummonByKey.set(cooldownKey, Date.now());
-        return {
-          ok: true,
-          message: 'Push alert fired straight to the Dev’s phone! If he isn’t staring at a bug, he’ll pull up 👀',
-        };
+        if (res.status >= 200 && res.status < 300) {
+          this.lastSummonByKey.set(cooldownKey, Date.now());
+          return {
+            ok: true,
+            message: 'Push alert fired straight to the Dev’s phone! If he isn’t staring at a bug, he’ll pull up 👀',
+          };
+        }
+
+        // Log the exact ntfy JSON reason (e.g. 42908 daily IP quota) so we can see it clearly in Render
+        console.error(`[DevContactService] ntfy IPv4 failed (${res.status}): ${res.body.slice(0, 200)}`);
       } catch (err) {
-        console.error('[DevContactService] ntfy push failed:', err);
-        return {
-          ok: false,
-          message: 'Phone alert relay hiccuped — try sending a Gmail note in the other tab!',
-        };
+        console.error('[DevContactService] ntfy IPv4 request error:', err);
       }
     }
 
-    // Optional fallback: CallMeBot WhatsApp if configured instead
-    if (env.devWhatsappPhone && env.devCallmebotKey) {
+    // 3. Silent Gmail backup via Resend so summons still reach you even if Render's shared IPv4 hits 429
+    if (env.resendApiKey && env.devEmail) {
       try {
-        const url =
-          `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(env.devWhatsappPhone)}` +
-          `&text=${encodeURIComponent(`🚨 AFTERHOURS SUMMON!\n${alertBody}`)}` +
-          `&apikey=${encodeURIComponent(env.devCallmebotKey)}`;
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`WhatsApp webhook status ${res.status}`);
-
+        const subject = cleanCode
+          ? `🚨 AfterHours Summon — Room ${cleanCode} (${cleanName})`
+          : `🚨 AfterHours Summon from ${cleanName}`;
+        await this.sendResendEmail(subject, alertBody);
         this.lastSummonByKey.set(cooldownKey, Date.now());
         return {
           ok: true,
-          message: 'Ping fired straight to the Dev’s WhatsApp! If he isn’t staring at a bug, he’ll pull up 👀',
+          message: 'Alert sent to the Dev! If he isn’t staring at a bug, he’ll pull up 👀',
         };
       } catch (err) {
-        console.error('[DevContactService] WhatsApp ping failed:', err);
-        return {
-          ok: false,
-          message: 'Ping relay got lost — try sending a Gmail note instead!',
-        };
+        console.error('[DevContactService] Gmail summon fallback failed:', err);
+        return { ok: false, message: 'Alert relay hiccuped — try again in a minute!' };
       }
     }
 
-    // Local/unconfigured fallback: prints cleanly in server terminal
     this.lastSummonByKey.set(cooldownKey, Date.now());
-    console.log('\n[DEV SUMMON - SET DEV_NTFY_TOPIC IN .ENV FOR PHONE PUSH]\n' + alertBody + '\n');
+    console.log('\n[DEV SUMMON LOGGED]\n' + alertBody + '\n');
     return {
       ok: true,
-      message: 'Dev signal logged! (Add DEV_NTFY_TOPIC in server env to ping your phone live.)',
+      message: 'Dev signal logged on server! (Add DEV_NTFY_TOPIC in server env to push to phone.)',
     };
   }
 
@@ -149,37 +205,38 @@ export class DevContactService {
 
     if (env.resendApiKey && env.devEmail) {
       try {
-        const res = await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${env.resendApiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            from: 'AfterHours Bot <onboarding@resend.dev>',
-            to: [env.devEmail],
-            subject,
-            text: bodyText,
-          }),
-        });
-        if (!res.ok) throw new Error(`Resend status ${res.status}`);
+        await this.sendResendEmail(subject, bodyText);
         return {
           ok: true,
           message: 'Delivered straight to the Dev’s Gmail! You just made his whole week ❤️',
         };
       } catch (err) {
         console.error('[DevContactService] Gmail send failed:', err);
-        return {
-          ok: false,
-          message: 'Email relay hiccuped — try again in a minute!',
-        };
+        return { ok: false, message: 'Email relay hiccuped — try again in a minute!' };
       }
     }
 
-    console.log(`\n[DEV FEEDBACK - ADD RESEND_API_KEY & DEV_EMAIL]\n${subject}\n${bodyText}\n`);
+    console.log(`\n[DEV FEEDBACK]\n${subject}\n${bodyText}\n`);
     return {
       ok: true,
       message: 'Feedback logged on server! (Add RESEND_API_KEY + DEV_EMAIL in .env to forward to Gmail.)',
     };
+  }
+
+  private async sendResendEmail(subject: string, text: string): Promise<void> {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.resendApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: 'AfterHours Bot <onboarding@resend.dev>',
+        to: [env.devEmail],
+        subject,
+        text,
+      }),
+    });
+    if (!res.ok) throw new Error(`Resend status ${res.status}`);
   }
 }

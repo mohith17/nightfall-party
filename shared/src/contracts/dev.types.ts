@@ -1,4 +1,4 @@
-// Types for the "Talk to Dev" WhatsApp summon & Gmail feedback system
+// Types for Talk-to-Dev summon alerts, admin in-app pings, and Gmail feedback
 
 export type FeedbackCategory = 'BUG' | 'IDEA' | 'ROAST';
 
@@ -12,9 +12,8 @@ export interface DevSummonPayload {
 export interface DevFeedbackPayload {
   category: FeedbackCategory;
   senderName: string;
-  contact?: string; // Optional email/Instagram handle if they want a reply
+  contact?: string;
   message: string;
-  // Silently captured client telemetry so bugs are easy to reproduce
   debugContext?: {
     roomCode?: string;
     gameId?: string;
@@ -27,4 +26,15 @@ export interface DevFeedbackPayload {
 export interface DevActionResponse {
   ok: boolean;
   message: string;
+}
+
+// Delivered in real time to verified admin ("mohh") when they are online
+export interface AdminSummonAlert {
+  id: string;
+  fromName: string;
+  roomCode: string;
+  gameId: string;
+  note: string;
+  joinUrl: string;
+  timestamp: number;
 }

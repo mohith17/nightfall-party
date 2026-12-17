@@ -49,14 +49,16 @@ export function createInitialRoomState(
   };
 }
 
-// Keeps the host shield synced if the room host is named "mohh"
+// Keeps the host shield synced ONLY when the room host is verified admin "mohh"
 export function syncHostShieldToEngine(
   players: Player[],
   engine: IGameEngine,
   gameState: unknown
 ): void {
   if (!gameState) return;
-  const host = players.find((p) => p.isHost && p.name.trim().toLowerCase() === 'mohh');
+  const host = players.find(
+    (p) => p.isHost && p.isAdmin && p.name.trim().toLowerCase() === 'mohh'
+  );
   (engine as { syncProtectedHost?: (s: unknown, id: string | null) => void }).syncProtectedHost?.(
     gameState,
     host ? host.id : null

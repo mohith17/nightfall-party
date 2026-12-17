@@ -23,6 +23,7 @@ import {
   SoundCueId,
 } from '../contracts/voice.types.js';
 import {
+  AdminSummonAlert,
   DevActionResponse,
   DevFeedbackPayload,
   DevSummonPayload,
@@ -41,6 +42,10 @@ export interface PersonalizedGamePayload {
 export interface ClientToServerEvents {
   'server:getStats': (ack: (stats: ServerStatsPayload) => void) => void;
   'server:listPublicRooms': (ack: (rooms: PublicRoomSummary[]) => void) => void;
+  'admin:verifyPin': (
+    payload: { pin: string; playerToken: string },
+    ack: (res: { ok: boolean }) => void
+  ) => void;
   'dev:summon': (payload: DevSummonPayload, ack: (res: DevActionResponse) => void) => void;
   'dev:feedback': (payload: DevFeedbackPayload, ack: (res: DevActionResponse) => void) => void;
   'room:create': (
@@ -106,6 +111,7 @@ export interface ServerToClientEvents {
   'room:kicked': (reason: string) => void;
   'voice:matrixUpdated': () => void;
   'voice:nudged': (payload: { fromName: string }) => void;
+  'dev:adminSummon': (alert: AdminSummonAlert) => void;
   'party:reaction': (payload: ReactionEvent) => void;
   'party:soundCue': (payload: SoundCueEvent) => void;
   'party:ghostOmen': (payload: GhostOmenEvent) => void;

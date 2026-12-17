@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
-import { ThemeId } from '@nightfall/shared';
+import { AdminSummonAlert, ThemeId } from '@nightfall/shared';
+import { socket } from './socket/socketClient';
 import { useRoomSync } from './socket/useRoomSync';
 import { FEATURES } from './config/featureRegistry';
 import { applyDocumentTheme, THEME_LIST } from './ui/theme/themeRegistry';
@@ -23,9 +24,24 @@ export function App() {
   const { payload, myId, error } = useRoomSync();
   const navigate = useNavigate();
   const [exitedRoomCode, setExitedRoomCode] = useState<string | null>(null);
+  const [adminSummonToast, setAdminSummonToast] = useState<AdminSummonAlert | null>(null);
   const [publicTheme, setPublicTheme] = useState<ThemeId>(
     () => (localStorage.getItem('afterhours_public_theme') as ThemeId) || 'midnight-slate'
   );
+
+  // Live in-app summon toast for verified admin ("mohh")
+  useEffect(() => {
+    const onAdminSummon = (alert: AdminSummonAlert) => {
+      setAdminSummonToast(alert);
+      window.setTimeout(() => {
+        setAdminSummonToast((curr) => (curr?.id === alert.id ? null : curr));
+      }, 15_000);
+    };
+    socket.on('dev:adminSummon', onAdminSummon);
+    return () => {
+      socket.off('dev:adminSummon', onAdminSummon);
+    };
+  }, []);
 
   useEffect(() => {
     if (!payload) setExitedRoomCode(null);
@@ -75,7 +91,6 @@ export function App() {
 
   const activePayload = riftTrigger === committedTrigger ? livePayload : frozenPayloadRef.current;
 
-  // Single source of truth for active theme (handles Mafia night darkening cleanly with no theme fight)
   const isNightInGame = Boolean(
     activePayload &&
       activePayload.room.status === 'IN_GAME' &&
@@ -118,6 +133,47 @@ export function App() {
           style={{ position: 'fixed', top: 16, right: 16, background: 'var(--accent)', color: '#fff', zIndex: 92 }}
         >
           {error}
+        </div>
+      )}
+
+      {/* Live Admin Summon Toast (shows when verified "mohh" is online) */}
+      {adminSummonToast && (
+        <div
+          className="bloomm-card"
+          style={{
+            position: 'fixed',
+            top: 16,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 97,
+            padding: '10px 15px',
+            borderColor: '#f59e0b',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            maxWidth: '92vw',
+          }}
+        >
+          <div style={{ fontSize: '0.8rem', fontWeight: 800 }}>
+            🚨 {adminSummonToast.fromName}: “{adminSummonToast.note}”
+          </div>
+          <a
+            href={adminSummonToast.joinUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="bloomm-btn-primary"
+            style={{ padding: '5px 11px', fontSize: '0.74rem', textDecoration: 'none', whiteSpace: 'nowrap' }}
+          >
+            Join {adminSummonToast.roomCode || 'Room'}
+          </a>
+          <button
+            type="button"
+            onClick={() => setAdminSummonToast(null)}
+            className="bloomm-pill"
+            style={{ padding: '4px 8px', fontSize: '0.72rem' }}
+          >
+            ✕
+          </button>
         </div>
       )}
 

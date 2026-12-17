@@ -1,6 +1,11 @@
 import Fastify from 'fastify';
 import { Server } from 'socket.io';
-import { ClientToServerEvents, Player, ServerToClientEvents } from '@nightfall/shared';
+import {
+  AdminSummonAlert,
+  ClientToServerEvents,
+  Player,
+  ServerToClientEvents,
+} from '@nightfall/shared';
 import { env } from './config/env.js';
 import { GameRegistry } from './games/GameRegistry.js';
 import { MafiaEngine } from './games/mafia/MafiaEngine.js';
@@ -31,7 +36,11 @@ const devContact = new DevContactService();
 const roomRegistry = new RoomRegistry(gameRegistry, io, (roomCode, matrix) => {
   void livekit.syncRoomPermissions(roomCode, matrix);
 });
+
 const socketToIdentity = new Map<string, { code: string; playerId: string }>();
+// Tracks verified admin ("mohh" with PIN 1123) tokens and their currently connected sockets
+const verifiedAdminTokens = new Set<string>();
+const onlineAdminSockets = new Map<string, string>(); // socket.id -> admin playerToken
 
 fastify.get('/', async () => ({
   ok: true,
@@ -40,7 +49,7 @@ fastify.get('/', async () => ({
   ...roomRegistry.getStats(io.engine.clientsCount, env.hasLiveKit),
 }));
 
-const makePlayer = (id: string, name: string, isHost: boolean): Player => ({
+const makePlayer = (id: string, name: string, isHost: boolean, isAdmin: boolean): Player => ({
   id,
   name: name.trim() || 'Guest',
   avatarSeed: `${name}-${id.slice(0, 4)}`,
@@ -48,7 +57,33 @@ const makePlayer = (id: string, name: string, isHost: boolean): Player => ({
   isConductor: false,
   isConnected: true,
   isMuted: false,
+  isAdmin,
 });
+
+// Delivers summon alert directly to verified admin's game chatbox + live banner if they are online
+function deliverSummonToOnlineAdmin(alert: AdminSummonAlert): boolean {
+  if (onlineAdminSockets.size === 0) return false;
+
+  const notifiedTokens = new Set<string>();
+  const label = alert.roomCode ? `🚀 Join Room ${alert.roomCode}` : '🚀 Open AfterHours';
+  const chatText = `${alert.fromName} summoned you${alert.roomCode ? ` to Room ${alert.roomCode} (${alert.gameId})` : ''}: "${alert.note}"`;
+
+  for (const [sockId, adminToken] of onlineAdminSockets.entries()) {
+    // 1. Live top popup notification on admin's active screen
+    io.to(sockId).emit('dev:adminSummon', alert);
+
+    // 2. Private message inside admin's active game chatbox (if currently inside a room)
+    if (!notifiedTokens.has(adminToken)) {
+      notifiedTokens.add(adminToken);
+      const ident = socketToIdentity.get(sockId);
+      const adminRoom = ident ? roomRegistry.getRoom(ident.code) : undefined;
+      if (adminRoom) {
+        void adminRoom.pushAdminSummonToChat(adminToken, chatText, alert.joinUrl, label);
+      }
+    }
+  }
+  return true;
+}
 
 io.on('connection', (socket) => {
   const getIdentity = () => socketToIdentity.get(socket.id);
@@ -61,6 +96,10 @@ io.on('connection', (socket) => {
   const bindIdentity = (code: string, playerId: string) => {
     socketToIdentity.set(socket.id, { code, playerId });
     void socket.join(playerId);
+    // Keep admin presence active if this verified token reconnects
+    if (verifiedAdminTokens.has(playerId)) {
+      onlineAdminSockets.set(socket.id, playerId);
+    }
   };
 
   const leaveExplicitly = async () => {
@@ -82,10 +121,20 @@ io.on('connection', (socket) => {
     ack(roomRegistry.listPublicRooms());
   });
 
-  // Talk-to-Dev endpoints: WhatsApp summon & Gmail feedback (rate-limited server-side)
-  socket.on('dev:summon', async (payload, ack) => {
-    ack(await devContact.handleSummon(myPlayerId(), payload));
+  // Server-side Admin PIN check for nickname "mohh"
+  socket.on('admin:verifyPin', ({ pin, playerToken }, ack) => {
+    const ok = pin.trim() === env.adminPin;
+    if (ok && playerToken) {
+      verifiedAdminTokens.add(playerToken);
+      onlineAdminSockets.set(socket.id, playerToken);
+    }
+    ack({ ok });
   });
+
+  socket.on('dev:summon', async (payload, ack) => {
+    ack(await devContact.handleSummon(myPlayerId(), payload, deliverSummonToOnlineAdmin));
+  });
+
   socket.on('dev:feedback', async (payload, ack) => {
     ack(await devContact.handleFeedback(myPlayerId(), payload));
   });
@@ -93,7 +142,9 @@ io.on('connection', (socket) => {
   socket.on('room:create', ({ playerName, gameId, playerToken, isPublic, startInLounge }, ack) => {
     try {
       const id = playerToken || socket.id;
-      const room = roomRegistry.createRoom(makePlayer(id, playerName, true), gameId, {
+      const isAdmin =
+        verifiedAdminTokens.has(id) && playerName.trim().toLowerCase() === 'mohh';
+      const room = roomRegistry.createRoom(makePlayer(id, playerName, true, isAdmin), gameId, {
         isPublic,
         startInLounge,
       });
@@ -110,8 +161,10 @@ io.on('connection', (socket) => {
     const room = roomRegistry.getRoom(code);
     if (!room) return ack({ ok: false, error: 'Room not found' });
     try {
+      const isAdmin =
+        verifiedAdminTokens.has(id) && playerName.trim().toLowerCase() === 'mohh';
       bindIdentity(room.state.code, id);
-      await room.addPlayer(makePlayer(id, playerName, false));
+      await room.addPlayer(makePlayer(id, playerName, false, isAdmin));
       ack({ ok: true });
     } catch (err) {
       socketToIdentity.delete(socket.id);
@@ -183,6 +236,7 @@ io.on('connection', (socket) => {
   socket.on('party:anonWhisper', (text) => void getRoom()?.sendAnonymousWhisper(myPlayerId(), text));
 
   socket.on('disconnect', () => {
+    onlineAdminSockets.delete(socket.id);
     const ident = getIdentity();
     socketToIdentity.delete(socket.id);
     if (!ident) return;

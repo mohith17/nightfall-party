@@ -5,6 +5,9 @@ import { socket } from '../socket/socketClient';
 import { getPlayerToken, getSavedRoom, saveActiveRoom } from '../socket/playerSession';
 import { GlassCard } from '../ui/primitives/GlassCard';
 import { PillButton } from '../ui/primitives/PillButton';
+import { AdminVerifyModal } from '../components/auth/AdminVerifyModal';
+
+type HubPendingAction = { kind: 'OPEN_LOUNGE' } | { kind: 'JOIN'; code: string };
 
 export function HubPage() {
   const saved = getSavedRoom();
@@ -14,6 +17,7 @@ export function HubPage() {
   const [rooms, setRooms] = useState<PublicRoomSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState('');
+  const [pendingAction, setPendingAction] = useState<HubPendingAction | null>(null);
 
   const refreshHub = useCallback(() => {
     if (!socket.connected) {
@@ -33,8 +37,7 @@ export function HubPage() {
     return () => window.clearInterval(id);
   }, [refreshHub]);
 
-  const openPublicLounge = () => {
-    if (!name.trim()) return setMsg('Enter your nickname first!');
+  const executeOpenLounge = () => {
     setMsg('');
     socket.emit(
       'room:create',
@@ -52,8 +55,7 @@ export function HubPage() {
     );
   };
 
-  const joinPublicRoom = (code: string) => {
-    if (!name.trim()) return setMsg('Enter your nickname above to join!');
+  const executeJoinPublic = (code: string) => {
     setMsg('');
     socket.emit(
       'room:join',
@@ -63,6 +65,18 @@ export function HubPage() {
         else setMsg(res.error ?? 'Could not join room');
       }
     );
+  };
+
+  const runWithAdminCheck = (action: HubPendingAction) => {
+    if (!name.trim()) return setMsg('Enter your nickname first!');
+    const isMohh = name.trim().toLowerCase() === 'mohh';
+    const alreadyVerified = sessionStorage.getItem('afterhours_admin_verified') === '1';
+    if (isMohh && !alreadyVerified) {
+      setPendingAction(action);
+      return;
+    }
+    if (action.kind === 'OPEN_LOUNGE') executeOpenLounge();
+    else executeJoinPublic(action.code);
   };
 
   return (
@@ -92,7 +106,7 @@ export function HubPage() {
             className="bloomm-pill"
             style={{ flex: 1, minWidth: 160, padding: '10px 14px', cursor: 'text' }}
           />
-          <PillButton variant="primary" onClick={openPublicLounge}>
+          <PillButton variant="primary" onClick={() => runWithAdminCheck({ kind: 'OPEN_LOUNGE' })}>
             <Sofa size={15} /> Open Public Lounge
           </PillButton>
         </div>
@@ -124,13 +138,29 @@ export function HubPage() {
               <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 700 }}>
                 Mode: {r.gameId.toUpperCase()} · {r.status === 'IN_GAME' ? 'Live Round (Waiting Lounge)' : 'Open Voice'}
               </div>
-              <PillButton variant="primary" onClick={() => joinPublicRoom(r.code)} style={{ justifyContent: 'center' }}>
+              <PillButton
+                variant="primary"
+                onClick={() => runWithAdminCheck({ kind: 'JOIN', code: r.code })}
+                style={{ justifyContent: 'center' }}
+              >
                 Pull Up ({r.code})
               </PillButton>
             </GlassCard>
           ))}
         </div>
       )}
+
+      <AdminVerifyModal
+        open={Boolean(pendingAction)}
+        onCancel={() => setPendingAction(null)}
+        onResolved={() => {
+          const act = pendingAction;
+          setPendingAction(null);
+          if (!act) return;
+          if (act.kind === 'OPEN_LOUNGE') executeOpenLounge();
+          else executeJoinPublic(act.code);
+        }}
+      />
     </div>
   );
 }

@@ -339,6 +339,25 @@ export class RoomInstance {
     });
   }
 
+  async pushAdminSummonToChat(
+    adminPlayerId: string,
+    text: string,
+    actionUrl?: string,
+    actionLabel?: string
+  ): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (!this.state.players.some((p) => p.id === adminPlayerId && p.isAdmin)) return;
+      this.chatAndPolls.pushPrivateAdminMessage(
+        adminPlayerId,
+        '🚨 Summon Ping',
+        text,
+        actionUrl,
+        actionLabel
+      );
+      this.broadcastSync(false);
+    });
+  }
+
   async sendChat(playerId: string, rawText: string, requestedChannel?: ChatChannel): Promise<void> {
     return this.queue.enqueue(async () => {
       const sender = this.state.players.find((p) => p.id === playerId);

@@ -5,7 +5,6 @@ export class RoomChatAndPollManager {
   private _activePoll: RoomPoll | null = null;
   private pollClearAt = 0;
 
-  // Automatically resolves expired polls and clears finished polls after 8 seconds
   get activePoll(): RoomPoll | null {
     if (!this._activePoll) return null;
     const now = Date.now();
@@ -31,6 +30,28 @@ export class RoomChatAndPollManager {
       text,
       channel: 'PUBLIC',
       timestamp: Date.now(),
+    });
+    if (this.chatLog.length > 100) this.chatLog.shift();
+  }
+
+  // Private admin-only chatbox alert (includes clickable room invite link)
+  pushPrivateAdminMessage(
+    targetPlayerId: string,
+    senderName: string,
+    text: string,
+    actionUrl?: string,
+    actionLabel?: string
+  ): void {
+    this.chatLog.push({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      senderId: 'ADMIN_ALERT',
+      senderName,
+      text,
+      channel: 'ADMIN',
+      timestamp: Date.now(),
+      targetPlayerId,
+      actionUrl,
+      actionLabel,
     });
     if (this.chatLog.length > 100) this.chatLog.shift();
   }
@@ -125,6 +146,10 @@ export class RoomChatAndPollManager {
       view?.myRole === 'CONDUCTOR';
 
     return this.chatLog.filter((m) => {
+      // Private ADMIN messages are strictly visible ONLY to the targeted verified admin
+      if (m.channel === 'ADMIN') {
+        return Boolean(player.isAdmin && m.targetPlayerId === player.id);
+      }
       if (unlockAll || m.channel === 'PUBLIC') return true;
       if (!view) return false;
       if (m.channel === 'GHOST') return !view.isAlive;
