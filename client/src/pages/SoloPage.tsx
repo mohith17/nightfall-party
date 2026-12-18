@@ -87,7 +87,6 @@ export function SoloPage() {
     formatIstCountdown(getMsUntilNextIstMidnight())
   );
 
-  // Live ticking countdown to Midnight IST (12:00 AM)
   useEffect(() => {
     const id = window.setInterval(() => {
       setResetCountdown(formatIstCountdown(getMsUntilNextIstMidnight()));
@@ -141,20 +140,19 @@ export function SoloPage() {
   }
 
   return (
-    <div style={{ maxWidth: 740, margin: '24px auto', padding: '0 16px', display: 'grid', gap: 14 }}>
-      <GlassCard style={{ padding: 22, display: 'grid', gap: 8 }}>
+    <div style={{ maxWidth: 980, margin: '18px auto 0', padding: '0 14px', display: 'grid', gap: 14 }}>
+      <GlassCard style={{ padding: '20px 22px', display: 'grid', gap: 8 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 7, color: 'var(--accent)', fontWeight: 800, fontSize: '0.78rem' }}>
             <Gamepad2 size={16} /> SOLO ARCADE & FOCUS LOFT
           </div>
 
-          {/* Live Ticking Midnight IST Reset Clock */}
           <span
             className="bloomm-pill"
             title="Daily Midnight Alibi, Desi Word Pulse & Read the Room puzzles reset at 12:00 AM IST"
             style={{
               padding: '4px 11px',
-              fontSize: '0.72rem',
+              fontSize: '0.74rem',
               fontVariantNumeric: 'tabular-nums',
               borderColor: 'var(--accent)',
             }}
@@ -164,13 +162,13 @@ export function SoloPage() {
           </span>
         </div>
 
-        <h1 style={{ fontSize: '1.5rem', marginTop: 2 }}>Hang Out Solo Anytime</h1>
-        <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', margin: 0 }}>
+        <h1 style={{ fontSize: 'clamp(1.35rem, 3vw, 1.75rem)', marginTop: 2 }}>Hang Out Solo Anytime</h1>
+        <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', margin: 0 }}>
           Crack today’s 3 daily IST mysteries & drills, push your reflex PB, or lock in with ambient rain and Lo-Fi in Focus Loft.
         </p>
       </GlassCard>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
         {SOLO_ITEMS.map((item) => {
           const solvedToday = item.dailyPrefix ? isDailySolvedToday(item.dailyPrefix) : false;
 
@@ -192,7 +190,7 @@ export function SoloPage() {
                   className="bloomm-pill"
                   style={{
                     padding: '3px 9px',
-                    fontSize: '0.66rem',
+                    fontSize: '0.68rem',
                     fontWeight: 800,
                     background: solvedToday ? 'rgba(34, 197, 94, 0.18)' : 'var(--accent)',
                     color: solvedToday ? '#22c55e' : '#ffffff',
@@ -205,13 +203,13 @@ export function SoloPage() {
               </div>
 
               <div>
-                <div style={{ fontWeight: 900, fontSize: '1rem' }}>{item.title}</div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.45 }}>
+                <div style={{ fontWeight: 900, fontSize: '1.02rem' }}>{item.title}</div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.45 }}>
                   {item.desc}
                 </div>
               </div>
 
-              <PillButton variant="primary" style={{ justifyContent: 'center', fontSize: '0.78rem' }}>
+              <PillButton variant="primary" style={{ justifyContent: 'center', fontSize: '0.8rem' }}>
                 {solvedToday ? 'Play Practice Mode' : item.id === 'focus-loft' ? 'Open Focus Loft' : 'Play Now'}
               </PillButton>
             </GlassCard>

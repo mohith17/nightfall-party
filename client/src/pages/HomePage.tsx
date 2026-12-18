@@ -129,7 +129,12 @@ export function HomePage() {
 
     socket.emit(
       'room:join',
-      { code: code.toUpperCase(), playerName: name, playerToken: getPlayerToken(), ...getStoredFlex() },
+      {
+        code: code.toUpperCase(),
+        playerName: name,
+        playerToken: getPlayerToken(),
+        ...getStoredFlex(),
+      },
       (res) => {
         window.clearTimeout(timer);
         setBusy(false);
@@ -143,7 +148,6 @@ export function HomePage() {
     );
   };
 
-  // Intercept nickname "mohh" to show the Admin verification popup once per session
   const runWithAdminCheck = (action: PendingAction) => {
     if (!name.trim()) return setMsg('Enter your nickname first');
     if (action.kind === 'JOIN' && !code.trim()) return setMsg('Enter nickname and 4-letter room code');
@@ -164,11 +168,11 @@ export function HomePage() {
   };
 
   return (
-    <div style={{ minHeight: 'calc(100dvh - 80px)', display: 'grid', placeItems: 'center', padding: 20 }}>
-      <GlassCard style={{ width: '100%', maxWidth: 560, padding: 28 }}>
+    <div style={{ minHeight: 'calc(100dvh - 120px)', display: 'grid', placeItems: 'center', padding: '16px 14px' }}>
+      <GlassCard style={{ width: '100%', maxWidth: 620, padding: 'clamp(18px, 3.5vw, 28px)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--accent)', fontWeight: 800, letterSpacing: 0.8 }}>
-            <Sparkles size={18} /> AFTERHOURS
+          <div style={{ display: 'flex', alignItems: 'center', gap: 7, color: 'var(--accent)', fontWeight: 800, fontSize: '0.8rem', letterSpacing: 0.8 }}>
+            <Sparkles size={16} /> SQUAD LAUNCHER
           </div>
 
           <PillButton
@@ -177,9 +181,9 @@ export function HomePage() {
             style={{
               fontSize: '0.74rem',
               fontWeight: 800,
-              color: connected ? '#16a34a' : '#fb7185',
-              background: connected ? 'rgba(22, 163, 74, 0.12)' : 'rgba(251, 113, 133, 0.14)',
-              borderColor: connected ? 'rgba(22, 163, 74, 0.35)' : 'rgba(251, 113, 133, 0.35)',
+              color: connected ? '#22c55e' : '#fb7185',
+              background: connected ? 'rgba(34, 197, 94, 0.12)' : 'rgba(251, 113, 133, 0.14)',
+              borderColor: connected ? 'rgba(34, 197, 94, 0.35)' : 'rgba(251, 113, 133, 0.35)',
             }}
           >
             {connected ? <Wifi size={13} /> : <WifiOff size={13} />}
@@ -187,8 +191,8 @@ export function HomePage() {
           </PillButton>
         </div>
 
-        <h1 style={{ fontSize: '1.65rem', marginTop: 8 }}>Late-Night Voice & Party Hub</h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: 4 }}>
+        <h1 style={{ fontSize: 'clamp(1.35rem, 3.6vw, 1.75rem)', marginTop: 8 }}>Late-Night Voice & Party Hub</h1>
+        <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginTop: 4 }}>
           Hang out in the Lounge or launch instant voice deduction games
         </p>
 
@@ -204,7 +208,7 @@ export function HomePage() {
               fontWeight: 700,
             }}
           >
-            Invited to Room <strong>{inviteCode}</strong> — type your nickname and tap Join Existing Room!
+            Invited to Room <strong>{inviteCode}</strong> — type your nickname and tap Join Room!
           </div>
         )}
 
@@ -233,7 +237,7 @@ export function HomePage() {
           onOpenRules={() => setRulesGameId(selectedGame)}
         />
 
-        <div style={{ display: 'grid', gap: 10, marginTop: 20 }}>
+        <div style={{ display: 'grid', gap: 10, marginTop: 18 }}>
           <div style={{ display: 'flex', gap: 8 }}>
             <input
               placeholder="Your nickname"
@@ -243,13 +247,13 @@ export function HomePage() {
                 sessionStorage.setItem('nightfall_draft_name', e.target.value);
               }}
               className="bloomm-pill"
-              style={{ flex: 1, minWidth: 0, padding: '12px 16px', borderRadius: 14, cursor: 'text' }}
+              style={{ flex: 1, minWidth: 0, padding: '11px 14px', borderRadius: 14, cursor: 'text' }}
             />
             <PillButton
               active={isPublicRoom}
               onClick={() => setIsPublicRoom((v) => !v)}
               title="Public rooms appear on the Live Hub; Private rooms stay invite-only"
-              style={{ fontSize: '0.76rem', padding: '0 13px', borderRadius: 14 }}
+              style={{ fontSize: '0.78rem', padding: '0 13px', borderRadius: 14 }}
             >
               {isPublicRoom ? <Globe size={14} color="var(--accent)" /> : <Lock size={14} />}
               {isPublicRoom ? 'Public' : 'Private'}
@@ -261,7 +265,7 @@ export function HomePage() {
               variant="primary"
               disabled={busy}
               onClick={() => runWithAdminCheck({ kind: 'CREATE', startInLounge: false })}
-              style={{ justifyContent: 'center' }}
+              style={{ justifyContent: 'center', padding: '10px 12px', fontSize: '0.84rem' }}
             >
               <Users size={15} /> {busy ? 'Creating...' : `Play ${selectedGameObj.title.split(':')[0]}`}
             </PillButton>
@@ -269,20 +273,26 @@ export function HomePage() {
             <PillButton
               disabled={busy}
               onClick={() => runWithAdminCheck({ kind: 'CREATE', startInLounge: true })}
-              style={{ justifyContent: 'center', borderColor: 'var(--accent)', color: 'var(--accent)' }}
+              style={{
+                justifyContent: 'center',
+                padding: '10px 12px',
+                fontSize: '0.84rem',
+                borderColor: 'var(--accent)',
+                color: 'var(--accent)',
+              }}
             >
               <Sofa size={15} /> Go to Lounge
             </PillButton>
           </div>
 
-          <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+          <div style={{ display: 'flex', gap: 8, marginTop: 2 }}>
             <input
               placeholder="CODE"
               maxLength={4}
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
               className="bloomm-pill"
-              style={{ width: 110, justifyContent: 'center', textAlign: 'center', letterSpacing: 2, cursor: 'text' }}
+              style={{ width: 96, justifyContent: 'center', textAlign: 'center', letterSpacing: 2, cursor: 'text' }}
             />
             <PillButton
               disabled={busy}

@@ -1,4 +1,11 @@
-export type ThemeId = 'pastel-cream' | 'burgundy-noir' | 'midnight-slate';
+export type ThemeId =
+  | 'pastel-cream'
+  | 'burgundy-noir'
+  | 'midnight-slate'
+  | 'emerald-velvet'
+  | 'cyber-dusk'
+  | 'obsidian-gold';
+
 export type ConductorMode = 'SYSTEM' | 'HUMAN';
 export type RoomStatus = 'LOBBY' | 'IN_GAME';
 export type ChatChannel = 'PUBLIC' | 'MAFIA' | 'DOCTOR' | 'DETECTIVE' | 'GHOST' | 'ADMIN';
@@ -29,8 +36,8 @@ export interface Player {
   isConnected: boolean;
   isMuted: boolean;
   isAdmin?: boolean;
-  flexAura?: string;        // Equipped speaking-ring aura ID (e.g. 'emerald', 'gold', 'cyber')
-  flexTitle?: string;       // Equipped title badge ID (e.g. 'night-owl', 'gaslighter')
+  flexAura?: string;
+  flexTitle?: string;
   inWaitingLounge?: boolean;
   readyInLobby?: boolean;
   voiceHealth?: VoiceHealthStatus;

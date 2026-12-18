@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bot, Clock, Crown, Gamepad2, Globe, Lock, Play, Shield, Sofa, UserCheck, Users, Zap } from 'lucide-react';
+import { Bot, Clock, Crown, Gamepad2, Play, Shield, Sofa, UserCheck, Users, Zap } from 'lucide-react';
 import { ChaosMutatorId, LoungeStateSnapshot, RoomState } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
 import { FEATURES } from '../../config/featureRegistry';
@@ -18,7 +18,7 @@ interface LobbyViewProps {
   lounge: LoungeStateSnapshot;
   myId: string;
   mySpeaking: boolean;
-  speakingIds?: string[]; // Live speaking player IDs for Flex Aura rings
+  speakingIds?: string[];
   activeMutator: ChaosMutatorId;
   onOpenChaosModal: () => void;
   onExitRoom: () => void;
@@ -37,12 +37,11 @@ export function LobbyView({
   lounge,
   myId,
   mySpeaking,
-  speakingIds = [], // Destructure so PlayerRosterGrid can highlight active speakers
+  speakingIds = [],
   activeMutator,
   onOpenChaosModal,
   onExitRoom,
 }: LobbyViewProps) {
-  // Default to Chill Lounge when opened via "Go to Lounge", otherwise Game Setup
   const [activeTab, setActiveTab] = useState<'LOUNGE' | 'GAME'>(() =>
     FEATURES.chillLounge && room.startedInLounge ? 'LOUNGE' : 'GAME'
   );
@@ -65,7 +64,7 @@ export function LobbyView({
           : 'Start Nightfall';
 
   return (
-    <div style={{ maxWidth: 860, margin: '0 auto', padding: '20px 16px', display: 'grid', gap: 14 }}>
+    <div style={{ maxWidth: 900, margin: '0 auto', padding: '16px 14px', display: 'grid', gap: 12 }}>
       <LobbyHeaderBar
         room={room}
         amIHost={amIHost}
@@ -102,7 +101,6 @@ export function LobbyView({
         </GlassCard>
       )}
 
-      {/* Room-under-Room Side Booths & Floor Switcher */}
       {FEATURES.sideBooths && (
         <SafeBoundary name="FloorSwitcherBar" fallback={null}>
           <FloorSwitcherBar
@@ -114,27 +112,28 @@ export function LobbyView({
         </SafeBoundary>
       )}
 
-      {/* Chill Lounge vs Game Setup Mode Switch */}
+      {/* Solid Frosted Glass Mode Tabs — Crisp over Every Background Scene */}
       {FEATURES.chillLounge && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-          <PillButton
-            active={activeTab === 'LOUNGE'}
+          <button
+            type="button"
+            className="ah-tab-glass"
+            data-active={activeTab === 'LOUNGE'}
             onClick={() => setActiveTab('LOUNGE')}
-            style={{ justifyContent: 'center', padding: '10px 14px', fontSize: '0.82rem' }}
           >
-            <Sofa size={15} /> Chill Lounge (Music & Cards)
-          </PillButton>
-          <PillButton
-            active={activeTab === 'GAME'}
+            <Sofa size={15} /> Chill Lounge
+          </button>
+          <button
+            type="button"
+            className="ah-tab-glass"
+            data-active={activeTab === 'GAME'}
             onClick={() => setActiveTab('GAME')}
-            style={{ justifyContent: 'center', padding: '10px 14px', fontSize: '0.82rem' }}
           >
-            <Gamepad2 size={15} /> Game Setup ({room.gameId.toUpperCase()})
-          </PillButton>
+            <Gamepad2 size={15} /> Game ({room.gameId.toUpperCase()})
+          </button>
         </div>
       )}
 
-      {/* Keep Jukebox mounted across both tabs (collapses to mini-bar on Game Setup so music keeps playing!) */}
       {FEATURES.chillLounge && (activeTab === 'LOUNGE' || Boolean(lounge.jukebox.videoId)) && (
         <SafeBoundary name="SyncedJukeboxCard" fallback={null}>
           <SyncedJukeboxCard jukebox={lounge.jukebox} compact={activeTab === 'GAME'} />
@@ -149,15 +148,15 @@ export function LobbyView({
         <>
           <GlassCard
             style={{
-              padding: '16px 20px',
+              padding: '15px 18px',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
               flexWrap: 'wrap',
-              gap: 12,
+              gap: 10,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
               <PillButton
                 active={room.conductorMode === 'SYSTEM'}
                 disabled={!amIHost}
@@ -184,25 +183,13 @@ export function LobbyView({
               )}
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginLeft: 'auto', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto', flexWrap: 'wrap' }}>
               {amIAdmin && !amIHost && (
                 <PillButton
                   onClick={() => socket.emit('admin:claimHost')}
                   style={{ fontSize: '0.76rem', borderColor: '#f59e0b', color: '#f59e0b', fontWeight: 800 }}
                 >
                   <Shield size={14} /> Claim Host
-                </PillButton>
-              )}
-
-              {amIHost && (
-                <PillButton
-                  active={room.isPublic}
-                  onClick={() => socket.emit('room:setPublic', !room.isPublic)}
-                  title="Toggle whether this room appears on the /hub Live Lounges directory"
-                  style={{ fontSize: '0.76rem' }}
-                >
-                  {room.isPublic ? <Globe size={14} color="var(--accent)" /> : <Lock size={14} />}
-                  {room.isPublic ? 'Public Hub' : 'Private'}
                 </PillButton>
               )}
 
@@ -246,8 +233,19 @@ export function LobbyView({
         speakingIds={speakingIds}
       />
 
-      <div style={{ textAlign: 'center', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-        Minimum 4 players to start · Up to {room.maxPlayers} players can join using code <strong>{room.code}</strong>
+      <div style={{ display: 'flex', justifyContent: 'center' }}>
+        <span
+          className="bloomm-pill"
+          style={{
+            fontSize: '0.74rem',
+            color: 'var(--text-muted)',
+            background: 'var(--bg-card)',
+            backdropFilter: 'blur(14px)',
+            cursor: 'default',
+          }}
+        >
+          Min 4 players · Up to {room.maxPlayers} can join with code <strong style={{ color: 'var(--text-primary)' }}>{room.code}</strong>
+        </span>
       </div>
     </div>
   );

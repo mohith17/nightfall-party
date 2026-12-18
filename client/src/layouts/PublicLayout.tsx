@@ -45,38 +45,19 @@ export function PublicLayout({
   const activeBgMeta = BACKDROP_OPTIONS.find((b) => b.id === backdropPlugin) ?? BACKDROP_OPTIONS[0];
 
   const navItems = [
-    { to: '/group', label: 'Group', icon: <Users size={14} />, matchPaths: ['/group'], enabled: true },
-    { to: '/solo', label: 'Solo', icon: <Gamepad2 size={14} />, matchPaths: ['/solo'], enabled: FEATURES.soloPage },
-    { to: '/hub', label: 'Live Hub', icon: <Compass size={14} />, matchPaths: ['/hub'], enabled: FEATURES.liveHub },
-    { to: '/profile', label: 'Flex Closet', icon: <UserCheck size={14} />, matchPaths: ['/profile'], enabled: FEATURES.flexCloset },
+    { to: '/group', label: 'Group', short: 'Group', icon: <Users size={15} />, matchPaths: ['/group'], enabled: true },
+    { to: '/solo', label: 'Solo', short: 'Solo', icon: <Gamepad2 size={15} />, matchPaths: ['/solo'], enabled: FEATURES.soloPage },
+    { to: '/hub', label: 'Live Hub', short: 'Hub', icon: <Compass size={15} />, matchPaths: ['/hub'], enabled: FEATURES.liveHub },
+    { to: '/profile', label: 'Flex Closet', short: 'Flex', icon: <UserCheck size={15} />, matchPaths: ['/profile'], enabled: FEATURES.flexCloset },
   ].filter((item) => item.enabled);
 
   return (
     <div style={{ minHeight: '100dvh', position: 'relative' }}>
       <BackdropHost plugin={backdropPlugin} theme={theme} phaseName="LOBBY" inGame={false} />
 
-      <header
-        style={{
-          position: 'sticky',
-          top: 10,
-          zIndex: 40,
-          maxWidth: 860,
-          margin: '0 auto',
-          padding: '0 14px',
-        }}
-      >
-        <div
-          className="bloomm-card"
-          style={{
-            padding: '8px 14px',
-            borderRadius: 999,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 8,
-          }}
-        >
+      {/* Sleek Single-Row Top Bar (Desktop & Mobile) */}
+      <header className="ah-header-shell">
+        <div className="bloomm-card ah-navbar">
           <Link
             to="/"
             style={{
@@ -86,14 +67,16 @@ export function PublicLayout({
               textDecoration: 'none',
               color: 'var(--accent)',
               fontWeight: 900,
-              fontSize: '0.88rem',
+              fontSize: '0.9rem',
               letterSpacing: 0.8,
+              whiteSpace: 'nowrap',
             }}
           >
             <Sparkles size={16} /> AFTERHOURS
           </Link>
 
-          <nav style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+          {/* Desktop Center Navigation Pills */}
+          <nav className="ah-desktop-nav">
             {navItems.map((item) => {
               const active = item.matchPaths.includes(location.pathname);
               return (
@@ -103,8 +86,8 @@ export function PublicLayout({
                   className="bloomm-pill"
                   style={{
                     textDecoration: 'none',
-                    padding: '6px 11px',
-                    fontSize: '0.74rem',
+                    padding: '6px 12px',
+                    fontSize: '0.78rem',
                     borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
                     background: active ? 'var(--accent-soft)' : 'var(--bg-pill)',
                     color: active ? 'var(--accent)' : 'var(--text-primary)',
@@ -115,16 +98,19 @@ export function PublicLayout({
                 </Link>
               );
             })}
+          </nav>
 
+          {/* Right Utility Controls (Theme, Backdrop, Bell + Mobile Dev Button) */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <button
               type="button"
               onClick={onCycleTheme}
               title={`Theme: ${activeThemeMeta.label} (tap to switch)`}
               className="bloomm-pill"
-              style={{ padding: '6px 10px', fontSize: '0.72rem' }}
+              style={{ padding: '6px 10px', fontSize: '0.75rem' }}
             >
-              <Palette size={13} color={activeThemeMeta.dot} />
-              <span>{activeThemeMeta.label}</span>
+              <Palette size={14} color={activeThemeMeta.dot} />
+              <span className="ah-theme-label">{activeThemeMeta.label}</span>
             </button>
 
             <button
@@ -132,32 +118,30 @@ export function PublicLayout({
               onClick={cycleBackdrop}
               title={`Backdrop plugin: ${activeBgMeta.label} (tap to combo)`}
               className="bloomm-pill"
-              style={{ padding: '6px 10px', fontSize: '0.72rem' }}
+              style={{ padding: '6px 9px' }}
             >
-              <Layers size={13} color="var(--accent)" />
+              <Layers size={14} color="var(--accent)" />
             </button>
 
-            {/* Notification Bell Inbox */}
             <button
               type="button"
               onClick={onOpenBell}
               title="Notifications & Room Invites"
               className="bloomm-pill"
               style={{
-                padding: '6px 10px',
-                fontSize: '0.72rem',
+                padding: '6px 9px',
                 borderColor: unreadNotifications > 0 ? '#f59e0b' : 'var(--border-subtle)',
               }}
             >
-              <Bell size={13} color={unreadNotifications > 0 ? '#f59e0b' : 'var(--accent)'} />
+              <Bell size={14} color={unreadNotifications > 0 ? '#f59e0b' : 'var(--accent)'} />
               {unreadNotifications > 0 && (
                 <span
                   style={{
                     background: '#f59e0b',
                     color: '#111827',
-                    fontSize: '0.65rem',
+                    fontSize: '0.64rem',
                     fontWeight: 900,
-                    padding: '0px 5px',
+                    padding: '0 5px',
                     borderRadius: 999,
                   }}
                 >
@@ -165,11 +149,24 @@ export function PublicLayout({
                 </span>
               )}
             </button>
-          </nav>
+
+            {/* Mobile-only compact Dev button in header (prevents bottom FAB overlapping cards!) */}
+            {FEATURES.talkToDev && (
+              <button
+                type="button"
+                onClick={() => setDevModalOpen(true)}
+                title="Talk to the Dev"
+                className="bloomm-pill ah-mobile-only"
+                style={{ padding: '6px 9px', borderColor: 'var(--accent)', fontSize: '0.8rem' }}
+              >
+                🫠
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
-      <main style={{ position: 'relative', zIndex: 2, paddingBottom: 76 }}>
+      <main className="ah-public-main">
         <SafeBoundary
           name="PublicPage"
           fallback={
@@ -193,24 +190,36 @@ export function PublicLayout({
         </SafeBoundary>
       </main>
 
+      {/* Mobile Native-App Floating Bottom Tab Bar */}
+      <nav
+        className="ah-mobile-tabbar"
+        style={{ gridTemplateColumns: `repeat(${navItems.length}, 1fr)` }}
+        aria-label="Primary Mobile Navigation"
+      >
+        {navItems.map((item) => {
+          const active = item.matchPaths.includes(location.pathname);
+          return (
+            <Link
+              key={item.to}
+              to={item.to}
+              className="ah-mobile-tab"
+              data-active={active}
+            >
+              {item.icon}
+              <span>{item.short}</span>
+            </Link>
+          );
+        })}
+      </nav>
+
+      {/* Desktop Floating Talk to Dev Pill */}
       {FEATURES.talkToDev && (
         <>
           <button
             type="button"
             onClick={() => setDevModalOpen(true)}
-            className="bloomm-pill"
+            className="bloomm-pill ah-dev-fab"
             title="Short a player or spotted a bug? Ping the lonely dev!"
-            style={{
-              position: 'fixed',
-              right: 14,
-              bottom: 14,
-              zIndex: 50,
-              padding: '8px 14px',
-              fontSize: '0.76rem',
-              fontWeight: 800,
-              borderColor: 'var(--accent)',
-              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.22)',
-            }}
           >
             🫠 Talk to Dev
           </button>

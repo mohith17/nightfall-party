@@ -131,14 +131,14 @@ export function StartingPage() {
   };
 
   return (
-    <div style={{ maxWidth: 920, margin: '26px auto 0', padding: '0 16px', display: 'grid', gap: 18 }}>
+    <div style={{ maxWidth: 1040, margin: '18px auto 0', padding: '0 14px', display: 'grid', gap: 16 }}>
       {/* Hero Banner */}
       <GlassCard
         style={{
-          padding: '34px 26px',
+          padding: 'clamp(22px, 4vw, 38px) clamp(18px, 3.5vw, 32px)',
           textAlign: 'center',
           display: 'grid',
-          gap: 16,
+          gap: 14,
           justifyItems: 'center',
         }}
       >
@@ -159,28 +159,28 @@ export function StartingPage() {
 
         <h1
           style={{
-            fontSize: 'clamp(1.85rem, 4.6vw, 2.9rem)',
+            fontSize: 'clamp(1.65rem, 4.4vw, 2.95rem)',
             fontWeight: 900,
             lineHeight: 1.12,
             letterSpacing: -0.6,
-            maxWidth: 700,
+            maxWidth: 740,
           }}
         >
           Your squad’s <span style={{ color: 'var(--accent)' }}>late-night house</span> for voice
           hangouts, solo focus & chaos games.
         </h1>
 
-        <p style={{ fontSize: '0.95rem', color: 'var(--text-muted)', maxWidth: 590, lineHeight: 1.55 }}>
+        <p style={{ fontSize: '0.94rem', color: 'var(--text-muted)', maxWidth: 620, lineHeight: 1.55 }}>
           Zero downloads. Zero login walls. Hang out in synced Lo-Fi Lounges with 0ms Side Booths,
           launch 15-player voice deduction games, or play daily IST solo mysteries anytime.
         </p>
 
         {/* Primary Action CTAs */}
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', marginTop: 2 }}>
           <PillButton
             variant="primary"
             onClick={() => navigate('/group')}
-            style={{ padding: '12px 22px', fontSize: '0.88rem' }}
+            style={{ padding: '11px 22px', fontSize: '0.88rem' }}
           >
             <Users size={16} /> Host a Squad Room <ArrowRight size={15} />
           </PillButton>
@@ -188,16 +188,16 @@ export function StartingPage() {
           <PillButton
             onClick={() => navigate('/solo')}
             style={{
-              padding: '12px 19px',
+              padding: '11px 18px',
               fontSize: '0.86rem',
               borderColor: 'var(--accent)',
               color: 'var(--accent)',
             }}
           >
-            <Gamepad2 size={16} /> Solo Arcade & Focus
+            <Gamepad2 size={16} /> Solo Arcade
           </PillButton>
 
-          <PillButton onClick={() => navigate('/hub')} style={{ padding: '12px 19px', fontSize: '0.86rem' }}>
+          <PillButton onClick={() => navigate('/hub')} style={{ padding: '11px 18px', fontSize: '0.86rem' }}>
             <Sofa size={16} /> Live Lounges
           </PillButton>
         </div>
@@ -205,7 +205,7 @@ export function StartingPage() {
         {/* Instant 4-Letter Code Jump Bar */}
         <form
           onSubmit={handleQuickJoin}
-          style={{ display: 'flex', gap: 8, marginTop: 4, width: '100%', maxWidth: 340 }}
+          style={{ display: 'flex', gap: 8, marginTop: 2, width: '100%', maxWidth: 330 }}
         >
           <input
             placeholder="Got a 4-letter code?"
@@ -215,14 +215,14 @@ export function StartingPage() {
             className="bloomm-pill"
             style={{ flex: 1, minWidth: 0, textAlign: 'center', letterSpacing: 2, padding: '9px 12px', cursor: 'text' }}
           />
-          <PillButton type="submit" style={{ padding: '9px 16px', fontSize: '0.8rem' }}>
+          <PillButton type="submit" style={{ padding: '9px 16px', fontSize: '0.82rem' }}>
             Join
           </PillButton>
         </form>
       </GlassCard>
 
       {/* 6 Signature AfterHours Platform Features */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
         {HOUSE_PERKS.map((perk) => (
           <GlassCard key={perk.title} style={{ padding: 18, display: 'grid', gap: 8 }}>
             <div
@@ -239,7 +239,7 @@ export function StartingPage() {
               {perk.icon}
             </div>
             <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>{perk.title}</div>
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>{perk.desc}</div>
+            <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>{perk.desc}</div>
           </GlassCard>
         ))}
       </div>
@@ -259,7 +259,7 @@ export function StartingPage() {
               cursor: 'pointer',
               color: 'var(--text-muted)',
               fontFamily: 'inherit',
-              fontSize: '0.76rem',
+              fontSize: '0.78rem',
               fontWeight: 700,
             }}
           >
@@ -267,7 +267,7 @@ export function StartingPage() {
           </button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
           {VOICE_MODES.map((mode) => (
             <GlassCard
               key={mode.id}
@@ -277,12 +277,12 @@ export function StartingPage() {
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: 'var(--accent)' }}>
                 {mode.icon}
-                <span className="bloomm-pill" style={{ padding: '2px 8px', fontSize: '0.66rem' }}>
+                <span className="bloomm-pill" style={{ padding: '2px 8px', fontSize: '0.68rem' }}>
                   {mode.tag}
                 </span>
               </div>
-              <div style={{ fontWeight: 800, fontSize: '0.92rem' }}>{mode.title}</div>
-              <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>{mode.desc}</div>
+              <div style={{ fontWeight: 800, fontSize: '0.94rem' }}>{mode.title}</div>
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>{mode.desc}</div>
             </GlassCard>
           ))}
         </div>
@@ -294,7 +294,7 @@ export function StartingPage() {
           <span style={{ fontSize: '0.76rem', fontWeight: 900, letterSpacing: 0.8, color: 'var(--accent)' }}>
             5 SOLO EXPERIENCES · ZERO SQUAD NEEDED
           </span>
-          <PillButton onClick={() => navigate('/solo')} style={{ padding: '5px 12px', fontSize: '0.74rem' }}>
+          <PillButton onClick={() => navigate('/solo')} style={{ padding: '5px 12px', fontSize: '0.76rem' }}>
             Enter Solo Arcade →
           </PillButton>
         </div>
@@ -306,7 +306,7 @@ export function StartingPage() {
               type="button"
               onClick={() => navigate('/solo')}
               className="bloomm-pill"
-              style={{ padding: '6px 12px', fontSize: '0.75rem' }}
+              style={{ padding: '6px 12px', fontSize: '0.76rem' }}
             >
               {item.label}
             </button>

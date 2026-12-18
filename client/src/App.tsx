@@ -169,12 +169,11 @@ export function App() {
       activePayload.room.status === 'IN_GAME' &&
       activePayload.phase?.phaseName.startsWith('NIGHT_')
   );
+  // Keep chosen dark themes during Mafia Night; only dim light Pastel into Midnight
   const effectiveTheme: ThemeId = !activePayload
     ? publicTheme
-    : isNightInGame
-      ? activePayload.room.theme === 'burgundy-noir'
-        ? 'burgundy-noir'
-        : 'midnight-slate'
+    : isNightInGame && activePayload.room.theme === 'pastel-cream'
+      ? 'midnight-slate'
       : activePayload.room.theme;
 
   useEffect(() => {

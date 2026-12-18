@@ -11,10 +11,19 @@ interface MafiaAtmosphereSceneProps {
 }
 
 function mapThemeToTimeOfDay(theme: ThemeId): TimeOfDay {
-  if (theme === 'midnight-slate') return 'night';
-  if (theme === 'burgundy-noir') return 'evening';
-  return 'morning';
+  if (theme === 'pastel-cream') return 'morning';
+  if (theme === 'burgundy-noir' || theme === 'cyber-dusk') return 'evening';
+  return 'night';
 }
+
+const THEME_WASH: Record<ThemeId, string> = {
+  'pastel-cream': 'rgba(12, 16, 28, 0.05)',
+  'burgundy-noir': 'rgba(26, 6, 16, 0.14)',
+  'midnight-slate': 'rgba(6, 10, 20, 0.1)',
+  'emerald-velvet': 'rgba(4, 28, 20, 0.22)',
+  'cyber-dusk': 'rgba(32, 10, 56, 0.26)',
+  'obsidian-gold': 'rgba(14, 10, 4, 0.28)',
+};
 
 export function MafiaAtmosphereScene({ theme }: MafiaAtmosphereSceneProps) {
   const activeTime: TimeOfDay = useMemo(() => mapThemeToTimeOfDay(theme), [theme]);
@@ -84,7 +93,6 @@ export function MafiaAtmosphereScene({ theme }: MafiaAtmosphereSceneProps) {
       );
     };
 
-    // Debounce window resizes so heavy scene backdrops are never rebuilt mid-drag
     const onResize = () => {
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(applySize, 150);
@@ -93,7 +101,6 @@ export function MafiaAtmosphereScene({ theme }: MafiaAtmosphereSceneProps) {
     applySize();
     window.addEventListener('resize', onResize);
 
-    // If user prefers reduced motion, keep the single crisp static frame and skip the loop
     if (prefersReducedMotion) {
       return () => {
         window.clearTimeout(resizeTimer);
@@ -104,7 +111,6 @@ export function MafiaAtmosphereScene({ theme }: MafiaAtmosphereSceneProps) {
     let raf = 0;
     let lastFrame = 0;
     const start = performance.now();
-    // Cap ambient background to 30 FPS (33ms) — cuts CPU/GPU load in half while staying smooth
     const frameInterval = 33;
 
     const loop = (now: number) => {
@@ -154,7 +160,7 @@ export function MafiaAtmosphereScene({ theme }: MafiaAtmosphereSceneProps) {
         style={{
           position: 'absolute',
           inset: 0,
-          background: activeTime === 'morning' ? 'rgba(12, 16, 28, 0.05)' : 'rgba(6, 10, 20, 0.1)',
+          background: THEME_WASH[theme] ?? THEME_WASH['midnight-slate'],
           transition: 'background 0.4s ease',
         }}
       />

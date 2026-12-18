@@ -41,6 +41,30 @@ const PALETTES: Record<
     dot: 'rgba(199, 210, 254, 0.75)',
     line: '129, 140, 248',
   },
+  'emerald-velvet': {
+    bgTop: '#040d0a',
+    bgBot: '#0a221b',
+    orbA: 'rgba(52, 211, 153, 0.26)',
+    orbB: 'rgba(20, 184, 166, 0.2)',
+    dot: 'rgba(167, 243, 208, 0.74)',
+    line: '52, 211, 153',
+  },
+  'cyber-dusk': {
+    bgTop: '#090516',
+    bgBot: '#180c36',
+    orbA: 'rgba(34, 211, 238, 0.28)',
+    orbB: 'rgba(232, 121, 249, 0.24)',
+    dot: 'rgba(165, 243, 252, 0.78)',
+    line: '34, 211, 238',
+  },
+  'obsidian-gold': {
+    bgTop: '#050507',
+    bgBot: '#14110b',
+    orbA: 'rgba(245, 158, 11, 0.24)',
+    orbB: 'rgba(217, 119, 6, 0.18)',
+    dot: 'rgba(253, 230, 138, 0.74)',
+    line: '245, 158, 11',
+  },
 };
 
 export function NebulaMeshBackdrop({ theme }: NebulaMeshBackdropProps) {
@@ -72,7 +96,6 @@ export function NebulaMeshBackdrop({ theme }: NebulaMeshBackdropProps) {
       canvas.height = Math.floor(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Adaptive density: light on mobile, rich on desktop
       const count = w < 640 ? 28 : 54;
       nodes = Array.from({ length: count }, () => ({
         x: Math.random() * w,
@@ -108,14 +131,12 @@ export function NebulaMeshBackdrop({ theme }: NebulaMeshBackdropProps) {
     const drawFrame = (now: number) => {
       const t = (now - start) / 1000;
 
-      // 1. Base gradient backdrop
       const bg = ctx.createLinearGradient(0, 0, 0, h);
       bg.addColorStop(0, palette.bgTop);
       bg.addColorStop(1, palette.bgBot);
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
 
-      // 2. Two slowly breathing aurora orbs (follows pointer slightly for depth)
       const px = pointerRef.current.active ? pointerRef.current.x : w * 0.5;
       const py = pointerRef.current.active ? pointerRef.current.y : h * 0.45;
       const orb1X = w * 0.25 + Math.sin(t * 0.35) * 60 + (px - w * 0.5) * 0.08;
@@ -136,7 +157,6 @@ export function NebulaMeshBackdrop({ theme }: NebulaMeshBackdropProps) {
       ctx.fillStyle = g2;
       ctx.fillRect(0, 0, w, h);
 
-      // 3. Interactive Constellation Nodes (gently gravitate & connect near cursor)
       const linkDist = w < 640 ? 105 : 135;
       for (let i = 0; i < nodes.length; i++) {
         const n = nodes[i];
@@ -146,7 +166,6 @@ export function NebulaMeshBackdrop({ theme }: NebulaMeshBackdropProps) {
           if (n.x < 0 || n.x > w) n.vx *= -1;
           if (n.y < 0 || n.y > h) n.vy *= -1;
 
-          // Subtle magnetic drift toward pointer when close
           if (pointerRef.current.active) {
             const dx = px - n.x;
             const dy = py - n.y;
@@ -163,7 +182,6 @@ export function NebulaMeshBackdrop({ theme }: NebulaMeshBackdropProps) {
         ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
         ctx.fill();
 
-        // Connect neighboring nodes with translucent hairlines
         for (let j = i + 1; j < nodes.length; j++) {
           const m = nodes[j];
           const d = Math.hypot(n.x - m.x, n.y - m.y);
@@ -178,7 +196,6 @@ export function NebulaMeshBackdrop({ theme }: NebulaMeshBackdropProps) {
           }
         }
 
-        // Extra bright constellation threads directly to the user's cursor
         if (pointerRef.current.active) {
           const dp = Math.hypot(n.x - px, n.y - py);
           if (dp < linkDist * 1.15) {

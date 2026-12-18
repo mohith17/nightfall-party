@@ -29,7 +29,7 @@ interface LobbyHeaderBarProps {
 const GAME_OPTIONS = [
   { id: 'mafia', label: 'Nightfall: Mafia', short: 'Mafia', icon: <Moon size={13} /> },
   { id: 'undercover', label: 'Undercover: Word Bluff', short: 'Undercover', icon: <EyeOff size={13} /> },
-  { id: 'avalon', label: 'Secret Council', short: 'Secret Council', icon: <ShieldCheck size={13} /> },
+  { id: 'avalon', label: 'Secret Council', short: 'Council', icon: <ShieldCheck size={13} /> },
   { id: 'wavelength', label: 'Vibe Dial', short: 'Vibe Dial', icon: <Radio size={13} /> },
 ];
 
@@ -63,30 +63,30 @@ export function LobbyHeaderBar({ room, amIHost, onExitRoom }: LobbyHeaderBarProp
     <div
       className="bloomm-card"
       style={{
-        padding: '16px 18px',
+        padding: '14px 16px',
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
         flexWrap: 'wrap',
-        gap: 12,
+        gap: 10,
         position: 'relative',
         zIndex: 45,
         transform: 'translateZ(0)',
       }}
     >
       <div>
-        <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', letterSpacing: 0.6 }}>
+        <div style={{ fontSize: '0.7rem', fontWeight: 800, color: 'var(--text-muted)', letterSpacing: 0.6 }}>
           {activeGame.label.toUpperCase()} LOBBY ({room.players.length}/{room.maxPlayers})
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
-          <span style={{ fontSize: '1.65rem', fontWeight: 900, letterSpacing: 2 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 3 }}>
+          <span style={{ fontSize: '1.55rem', fontWeight: 900, letterSpacing: 2 }}>
             <DotMatrixText text={room.code} />
           </span>
           <PillButton
             onClick={() => void copyInvite()}
-            style={{ padding: '6px 12px', fontSize: '0.78rem', fontWeight: 700 }}
+            style={{ padding: '5px 11px', fontSize: '0.75rem', fontWeight: 700 }}
           >
-            {copiedCode ? <Check size={14} color="#16a34a" /> : <Copy size={14} />}
+            {copiedCode ? <Check size={13} color="#16a34a" /> : <Copy size={13} />}
             {copiedCode ? 'Copied!' : 'Invite'}
           </PillButton>
         </div>
@@ -94,9 +94,9 @@ export function LobbyHeaderBar({ room, amIHost, onExitRoom }: LobbyHeaderBarProp
 
       <div
         ref={controlsRef}
-        style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', position: 'relative', zIndex: 50 }}
+        style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', position: 'relative', zIndex: 50 }}
       >
-        {/* Always-Visible Public / Private Room Switch (Host can toggle in Lounge or Game Setup) */}
+        {/* Always-Visible Public / Private Room Switch */}
         <PillButton
           active={room.isPublic}
           disabled={!amIHost}
@@ -111,14 +111,14 @@ export function LobbyHeaderBar({ room, amIHost, onExitRoom }: LobbyHeaderBarProp
                 : 'Private invite-only room'
           }
           style={{
-            padding: '6px 11px',
-            fontSize: '0.74rem',
+            padding: '5px 9px',
+            fontSize: '0.72rem',
             fontWeight: 800,
             borderColor: room.isPublic ? '#22c55e' : 'var(--border-subtle)',
             color: room.isPublic ? '#22c55e' : 'var(--text-primary)',
           }}
         >
-          {room.isPublic ? <Globe size={13} /> : <Lock size={13} />}
+          {room.isPublic ? <Globe size={12} /> : <Lock size={12} />}
           <span>{room.isPublic ? 'Public' : 'Private'}</span>
         </PillButton>
 
@@ -126,11 +126,11 @@ export function LobbyHeaderBar({ room, amIHost, onExitRoom }: LobbyHeaderBarProp
           <PillButton
             onClick={() => setOpenMenu((m) => (m === 'THEME' ? null : 'THEME'))}
             title={amIHost ? 'Change room theme' : 'Current room theme (Host controls)'}
-            style={{ padding: '6px 11px', fontSize: '0.75rem', fontWeight: 700 }}
+            style={{ padding: '5px 9px', fontSize: '0.72rem', fontWeight: 700 }}
           >
             <span style={{ width: 8, height: 8, borderRadius: '50%', background: activeTheme.dot }} />
             <span>{activeTheme.label}</span>
-            <ChevronDown size={13} />
+            <ChevronDown size={12} />
           </PillButton>
 
           {openMenu === 'THEME' && (
@@ -141,7 +141,7 @@ export function LobbyHeaderBar({ room, amIHost, onExitRoom }: LobbyHeaderBarProp
                 position: 'absolute',
                 top: 'calc(100% + 6px)',
                 right: 0,
-                minWidth: 162,
+                minWidth: 168,
                 padding: 6,
                 borderRadius: 16,
                 display: 'grid',
@@ -197,8 +197,8 @@ export function LobbyHeaderBar({ room, amIHost, onExitRoom }: LobbyHeaderBarProp
             onClick={() => setOpenMenu((m) => (m === 'GAME' ? null : 'GAME'))}
             title={amIHost ? 'Switch game mode in this room' : 'Active game mode (Host controls)'}
             style={{
-              padding: '6px 11px',
-              fontSize: '0.75rem',
+              padding: '5px 9px',
+              fontSize: '0.72rem',
               fontWeight: 800,
               borderColor: 'var(--accent)',
               color: 'var(--accent)',
@@ -206,7 +206,7 @@ export function LobbyHeaderBar({ room, amIHost, onExitRoom }: LobbyHeaderBarProp
           >
             {activeGame.icon}
             <span>{activeGame.short}</span>
-            <ChevronDown size={13} />
+            <ChevronDown size={12} />
           </PillButton>
 
           {openMenu === 'GAME' && (
@@ -274,9 +274,9 @@ export function LobbyHeaderBar({ room, amIHost, onExitRoom }: LobbyHeaderBarProp
             socket.emit('room:leave');
             onExitRoom();
           }}
-          style={{ padding: '6px 11px', fontSize: '0.75rem', fontWeight: 700, color: '#e11d48' }}
+          style={{ padding: '5px 9px', fontSize: '0.72rem', fontWeight: 700, color: '#e11d48' }}
         >
-          <LogOut size={14} /> Exit
+          <LogOut size={13} /> Exit
         </PillButton>
       </div>
     </div>

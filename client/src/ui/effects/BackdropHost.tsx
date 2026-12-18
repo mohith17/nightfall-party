@@ -11,15 +11,16 @@ interface BackdropHostProps {
   inGame?: boolean;
 }
 
-// Zero-crash ultra-lite CSS gradient fallback
-function PureGradientBackdrop({ theme }: { theme: ThemeId }) {
-  const bg =
-    theme === 'burgundy-noir'
-      ? 'radial-gradient(circle at top, #3b1224 0%, #16090e 72%)'
-      : theme === 'midnight-slate'
-        ? 'radial-gradient(circle at top, #172554 0%, #070b14 74%)'
-        : 'radial-gradient(circle at top, #fff1eb 0%, #fdf6f0 74%)';
+const PURE_GRADIENTS: Record<ThemeId, string> = {
+  'pastel-cream': 'radial-gradient(circle at top, #fff1eb 0%, #fdf6f0 74%)',
+  'burgundy-noir': 'radial-gradient(circle at top, #3b1224 0%, #16090e 72%)',
+  'midnight-slate': 'radial-gradient(circle at top, #172554 0%, #070b14 74%)',
+  'emerald-velvet': 'radial-gradient(circle at top, #0f3b2e 0%, #06130f 74%)',
+  'cyber-dusk': 'radial-gradient(circle at top, #2e1065 0%, #0b0719 74%)',
+  'obsidian-gold': 'radial-gradient(circle at top, #292010 0%, #08080a 74%)',
+};
 
+function PureGradientBackdrop({ theme }: { theme: ThemeId }) {
   return (
     <div
       aria-hidden="true"
@@ -28,7 +29,7 @@ function PureGradientBackdrop({ theme }: { theme: ThemeId }) {
         inset: 0,
         width: '100vw',
         height: '100dvh',
-        background: bg,
+        background: PURE_GRADIENTS[theme] ?? PURE_GRADIENTS['midnight-slate'],
         pointerEvents: 'none',
         zIndex: 0,
       }}

@@ -63,13 +63,17 @@ export function PlayerRosterGrid({
               key={`empty-${idx}`}
               style={{
                 minHeight: 118,
-                borderRadius: 18,
-                border: '1px dashed var(--border-subtle)',
+                borderRadius: 20,
+                background: 'var(--bg-card)',
+                backdropFilter: 'blur(12px)',
+                WebkitBackdropFilter: 'blur(12px)',
+                border: '1.5px dashed var(--border-subtle)',
                 display: 'grid',
                 placeItems: 'center',
-                fontSize: '0.75rem',
+                fontSize: '0.76rem',
+                fontWeight: 700,
                 color: 'var(--text-muted)',
-                opacity: 0.65,
+                opacity: 0.72,
               }}
             >
               Open Seat
@@ -125,7 +129,6 @@ export function PlayerRosterGrid({
               </button>
             )}
 
-            {/* Avatar Circle with Equipped Flex Aura Ring */}
             <div
               style={{
                 width: 42,
@@ -159,7 +162,6 @@ export function PlayerRosterGrid({
               {player.name} {isMe ? '(You)' : ''}
             </div>
 
-            {/* Live Equipped Flex Title */}
             <div
               style={{
                 fontSize: '0.64rem',
