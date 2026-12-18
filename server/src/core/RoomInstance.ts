@@ -14,6 +14,7 @@ import {
   ThemeId,
   VoiceHealthStatus,
   VoicePermissions,
+  MatchRecapPayload,
 } from '@nightfall/shared';
 import { AsyncRoomQueue } from './AsyncRoomQueue.js';
 import { computeRoomVoiceMatrix } from './RoomVoiceMatrix.js';
@@ -52,7 +53,12 @@ export class RoomInstance {
       roomCode: string,
       matrix: Record<string, VoicePermissions>
     ) => void,
-    options: CreateRoomOptions = {}
+    options: CreateRoomOptions = {},
+    private readonly onMatchCompleted?: (
+      roomCode: string,
+      gameId: string,
+      recap: MatchRecapPayload
+    ) => void
   ) {
     this.engine = initialEngine;
     this.state = createInitialRoomState(code, host, initialEngine, options);
@@ -706,7 +712,16 @@ export class RoomInstance {
         });
       }
       if (/OVER|WIN|END/i.test(currentPhaseName)) {
-        this.party.emitRecapIfNeeded(this.io, this.state.gameId, this.state.players, this.engine, this.gameState);
+        const recap = this.party.emitRecapIfNeeded(
+          this.io,
+          this.state.gameId,
+          this.state.players,
+          this.engine,
+          this.gameState
+        );
+        if (recap && this.onMatchCompleted) {
+          this.onMatchCompleted(this.state.code, this.state.gameId, recap);
+        }
       }
     }
 

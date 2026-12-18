@@ -15,6 +15,7 @@ import { WavelengthEngine } from './games/wavelength/WavelengthEngine.js';
 import { RoomRegistry } from './core/RoomRegistry.js';
 import { LiveKitVoiceManager } from './voice/LiveKitVoiceManager.js';
 import { DevContactService } from './services/DevContactService.js';
+import { SupabaseStatsService } from './services/SupabaseStatsService.js';
 
 const fastify = Fastify({ logger: true });
 
@@ -33,9 +34,19 @@ gameRegistry.register(new WavelengthEngine());
 
 const livekit = new LiveKitVoiceManager();
 const devContact = new DevContactService();
-const roomRegistry = new RoomRegistry(gameRegistry, io, (roomCode, matrix) => {
-  void livekit.syncRoomPermissions(roomCode, matrix);
-});
+const supabaseStats = new SupabaseStatsService();
+const roomRegistry = new RoomRegistry(
+  gameRegistry,
+  io,
+  (roomCode, matrix) => {
+    void livekit.syncRoomPermissions(roomCode, matrix);
+  },
+  (roomCode, gameId, recap) => {
+    void supabaseStats.recordCompletedMatch(roomCode, gameId, recap, (playerToken) => {
+      io.to(playerToken).emit('profile:statsUpdated');
+    });
+  }
+);
 
 const socketToIdentity = new Map<string, { code: string; playerId: string }>();
 const verifiedAdminTokens = new Set<string>();
@@ -138,6 +149,11 @@ io.on('connection', (socket) => {
       onlineAdminSockets.set(socket.id, playerToken);
     }
     ack({ ok });
+  });
+
+  socket.on('auth:identify', async ({ accessToken, playerToken }, ack) => {
+    const res = await supabaseStats.identifyPlayer(playerToken, accessToken);
+    ack?.(res);
   });
 
   socket.on('admin:claimHost', () => {

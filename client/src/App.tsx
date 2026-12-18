@@ -16,6 +16,7 @@ import { SoloPage } from './pages/SoloPage';
 import { HubPage } from './pages/HubPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { BellNotification, NotificationCenter } from './components/dev/NotificationCenter';
+import { AuthSocketBridge } from './auth/AuthSocketBridge';
 
 function RoomInviteRedirect() {
   const { code } = useParams();
@@ -184,6 +185,7 @@ export function App() {
 
   return (
     <>
+      <AuthSocketBridge />
       {FEATURES.cursorSpotlight && <CursorSpotlight />}
       {FEATURES.riftTransition && (
         <RiftTransition triggerKey={riftTrigger} onBlackout={handleRiftBlackout} />

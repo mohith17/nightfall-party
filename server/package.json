@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@nightfall/shared": "*",
+    "@supabase/supabase-js": "^2.120.1",
     "fastify": "^5.2.0",
     "livekit-server-sdk": "^2.20.2",
     "socket.io": "^4.8.1"

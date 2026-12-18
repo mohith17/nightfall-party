@@ -9,6 +9,7 @@ import {
   ServerToClientEvents,
   SoundCueId,
   VoicePermissions,
+  MatchRecapPayload,
 } from '@nightfall/shared';
 import { buildMatchRecapPayload } from './MatchRecapBuilder.js';
 
@@ -196,8 +197,8 @@ export class RoomPartyManager {
     players: Player[],
     engine: IGameEngine,
     gameState: unknown
-  ): void {
-    if (this.recapSentForCurrentGame || !gameState) return;
+  ): MatchRecapPayload | null {
+    if (this.recapSentForCurrentGame || !gameState) return null;
     this.recapSentForCurrentGame = true;
 
     const activePlayers = players.filter((p) => !p.inWaitingLounge);
@@ -212,5 +213,6 @@ export class RoomPartyManager {
     for (const p of players) {
       io.to(p.id).emit('party:recap', payload);
     }
+    return payload;
   }
 }

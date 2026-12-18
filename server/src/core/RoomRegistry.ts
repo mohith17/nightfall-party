@@ -6,6 +6,7 @@ import {
   ServerStatsPayload,
   ServerToClientEvents,
   VoicePermissions,
+  MatchRecapPayload,
 } from '@nightfall/shared';
 import { GameRegistry } from '../games/GameRegistry.js';
 import { RoomInstance } from './RoomInstance.js';
@@ -20,6 +21,11 @@ export class RoomRegistry {
     private readonly onVoiceMatrixChanged?: (
       roomCode: string,
       matrix: Record<string, VoicePermissions>
+    ) => void,
+    private readonly onMatchCompleted?: (
+      roomCode: string,
+      gameId: string,
+      recap: MatchRecapPayload
     ) => void
   ) {}
 
@@ -33,7 +39,8 @@ export class RoomRegistry {
       (nextGameId) => this.games.get(nextGameId),
       this.io,
       this.onVoiceMatrixChanged,
-      options
+      options,
+      this.onMatchCompleted
     );
     this.rooms.set(code, room);
     return room;

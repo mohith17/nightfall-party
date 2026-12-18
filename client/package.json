@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@nightfall/shared": "*",
+    "@supabase/supabase-js": "^2.120.1",
     "framer-motion": "^11.15.0",
     "livekit-client": "^2.26.3",
     "lucide-react": "^0.468.0",

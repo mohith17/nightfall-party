@@ -8,15 +8,19 @@ export const env = {
   livekitApiKey: (process.env.LIVEKIT_API_KEY ?? '').trim(),
   livekitApiSecret: (process.env.LIVEKIT_API_SECRET ?? '').trim(),
 
-  // Admin verification PIN (defaults to 1123; override via ADMIN_PIN in Render)
   adminPin: (process.env.ADMIN_PIN ?? '1123').trim(),
-
-  // Talk-to-Dev Gmail (Resend) — kept strictly server-side
   devAvailable: (process.env.DEV_AVAILABLE ?? 'true').toLowerCase() !== 'false',
   resendApiKey: (process.env.RESEND_API_KEY ?? '').trim(),
   devEmail: (process.env.DEV_EMAIL ?? '').trim(),
 
+  // Supabase server credentials (supports 2026 sb_secret_ key or legacy service_role key)
+  supabaseUrl: (process.env.SUPABASE_URL ?? '').trim().replace(/\/$/, ''),
+  supabaseSecretKey: (process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim(),
+
   get hasLiveKit(): boolean {
     return Boolean(this.livekitUrl && this.livekitApiKey && this.livekitApiSecret);
+  },
+  get hasSupabase(): boolean {
+    return Boolean(this.supabaseUrl && this.supabaseSecretKey);
   },
 };

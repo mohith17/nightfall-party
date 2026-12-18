@@ -48,6 +48,10 @@ export interface ClientToServerEvents {
     payload: { pin: string; playerToken: string },
     ack: (res: { ok: boolean }) => void
   ) => void;
+  'auth:identify': (
+    payload: { accessToken: string | null; playerToken: string },
+    ack?: (res: { ok: boolean; userId?: string }) => void
+  ) => void;
   'admin:claimHost': () => void;
   'admin:replySummon': (
     payload: { roomCode: string; text: string },
@@ -140,4 +144,5 @@ export interface ServerToClientEvents {
   'party:soundCue': (payload: SoundCueEvent) => void;
   'party:ghostOmen': (payload: GhostOmenEvent) => void;
   'party:recap': (payload: MatchRecapPayload) => void;
+  'profile:statsUpdated': () => void;
 }
