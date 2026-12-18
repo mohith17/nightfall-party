@@ -62,11 +62,19 @@ export interface ClientToServerEvents {
       playerToken: string;
       isPublic?: boolean;
       startInLounge?: boolean;
+      flexAura?: string;
+      flexTitle?: string;
     },
     ack: (res: { ok: boolean; code?: string; error?: string }) => void
   ) => void;
   'room:join': (
-    payload: { code: string; playerName: string; playerToken: string },
+    payload: {
+      code: string;
+      playerName: string;
+      playerToken: string;
+      flexAura?: string;
+      flexTitle?: string;
+    },
     ack: (res: { ok: boolean; error?: string }) => void
   ) => void;
   'room:reconnect': (
@@ -87,6 +95,7 @@ export interface ClientToServerEvents {
     mafiaSettings?: Partial<MafiaSettings>;
   }) => void;
   'room:claimConductor': () => void;
+  'player:updateFlex': (payload: { flexAura: string; flexTitle: string }) => void;
   'game:start': () => void;
   'game:stop': () => void;
   'game:resetToLobby': () => void;
@@ -110,7 +119,6 @@ export interface ClientToServerEvents {
   'party:toggleSus': (targetId: string) => void;
   'party:ghostVote': (omen: string) => void;
   'party:anonWhisper': (text: string) => void;
-  // Sprint 3B: Room-under-Room Side Booths, Synced Jukebox & Icebreakers
   'lounge:createBooth': (name: string) => void;
   'lounge:closeBooth': (boothId: string) => void;
   'lounge:joinSpace': (spaceId: string) => void;

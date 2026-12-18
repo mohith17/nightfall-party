@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { Crown, MicOff, Shield, UserX } from 'lucide-react';
 import { Player } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
+import { getAuraMeta, getTitleMeta } from '../../config/flexCatalog';
 import { STAGGER_ITEM, STAGGER_LIST } from '../../ui/motion/presets';
 
 const AVATAR_COLORS = [
@@ -26,6 +27,7 @@ interface PlayerRosterGridProps {
   myId: string;
   amIHost: boolean;
   mySpeaking: boolean;
+  speakingIds?: string[];
 }
 
 export function PlayerRosterGrid({
@@ -34,7 +36,9 @@ export function PlayerRosterGrid({
   myId,
   amIHost,
   mySpeaking,
+  speakingIds = [],
 }: PlayerRosterGridProps) {
+  const speakingSet = new Set(speakingIds);
   const emptyPreviewCount = Math.min(3, Math.max(0, maxPlayers - players.length));
   const seatSlots: (Player | null)[] = [
     ...players,
@@ -48,7 +52,7 @@ export function PlayerRosterGrid({
       animate="visible"
       style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(126px, 1fr))',
+        gridTemplateColumns: 'repeat(auto-fill, minmax(132px, 1fr))',
         gap: 10,
       }}
     >
@@ -58,7 +62,7 @@ export function PlayerRosterGrid({
             <div
               key={`empty-${idx}`}
               style={{
-                minHeight: 108,
+                minHeight: 118,
                 borderRadius: 18,
                 border: '1px dashed var(--border-subtle)',
                 display: 'grid',
@@ -74,6 +78,9 @@ export function PlayerRosterGrid({
         }
 
         const isMe = player.id === myId;
+        const isTalking = (isMe && mySpeaking) || (speakingSet.has(player.id) && !player.isMuted);
+        const aura = getAuraMeta(player.flexAura);
+        const titleMeta = getTitleMeta(player.flexTitle);
         const colors = getAvatarStyle(player.avatarSeed || player.name);
         const initials = (player.name.trim() || '??').slice(0, 2).toUpperCase();
 
@@ -84,16 +91,18 @@ export function PlayerRosterGrid({
             whileHover={{ y: -2 }}
             className="bloomm-card"
             style={{
-              minHeight: 108,
+              minHeight: 118,
               padding: '12px 8px',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 6,
+              gap: 5,
               position: 'relative',
               opacity: player.isConnected ? 1 : 0.6,
-              boxShadow: isMe && mySpeaking ? 'var(--glow-speaking)' : undefined,
+              borderColor: isTalking ? aura.color : 'var(--border-subtle)',
+              boxShadow: isTalking ? aura.glow : undefined,
+              transition: 'border-color 140ms ease, box-shadow 140ms ease',
             }}
           >
             {amIHost && !isMe && (
@@ -116,17 +125,21 @@ export function PlayerRosterGrid({
               </button>
             )}
 
+            {/* Avatar Circle with Equipped Flex Aura Ring */}
             <div
               style={{
-                width: 40,
-                height: 40,
+                width: 42,
+                height: 42,
                 borderRadius: '50%',
                 background: colors.bg,
                 color: colors.fg,
+                border: `2.5px solid ${aura.color}`,
+                boxShadow: isTalking ? aura.glow : 'none',
                 display: 'grid',
                 placeItems: 'center',
                 fontWeight: 900,
                 fontSize: '0.86rem',
+                transition: 'box-shadow 140ms ease',
               }}
             >
               {initials}
@@ -146,24 +159,31 @@ export function PlayerRosterGrid({
               {player.name} {isMe ? '(You)' : ''}
             </div>
 
+            {/* Live Equipped Flex Title */}
+            <div
+              style={{
+                fontSize: '0.64rem',
+                fontWeight: 700,
+                color: 'var(--text-muted)',
+                maxWidth: '100%',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {titleMeta.label}
+            </div>
+
             <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'center' }}>
               {player.isHost && (
-                <span
-                  className="bloomm-pill"
-                  style={{ padding: '2px 8px', fontSize: '0.68rem', fontWeight: 800 }}
-                >
+                <span className="bloomm-pill" style={{ padding: '2px 8px', fontSize: '0.66rem', fontWeight: 800 }}>
                   <Shield size={10} /> Host
                 </span>
               )}
               {player.isConductor && (
                 <span
                   className="bloomm-pill"
-                  style={{
-                    padding: '2px 8px',
-                    fontSize: '0.68rem',
-                    fontWeight: 800,
-                    color: 'var(--accent)',
-                  }}
+                  style={{ padding: '2px 8px', fontSize: '0.66rem', fontWeight: 800, color: 'var(--accent)' }}
                 >
                   <Crown size={10} /> Conductor
                 </span>

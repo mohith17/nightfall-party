@@ -38,7 +38,7 @@ declare global {
 }
 
 const LOFI_PRESETS = [
-  { id: 'jfKfPfyJRdk', label: '🎧 Lofi Girl 24/7' },
+  { id: 'CFGLoQIhmow', label: '🎧 Lofi Girl 24/7' },
   { id: '4xDzrJKXOOY', label: '🌃 Synthwave Night' },
   { id: '5yx6BWlEVcY', label: '☕ Chillhop Beats' },
 ];

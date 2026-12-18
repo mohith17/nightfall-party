@@ -18,6 +18,7 @@ interface LobbyViewProps {
   lounge: LoungeStateSnapshot;
   myId: string;
   mySpeaking: boolean;
+  speakingIds?: string[]; // Live speaking player IDs for Flex Aura rings
   activeMutator: ChaosMutatorId;
   onOpenChaosModal: () => void;
   onExitRoom: () => void;
@@ -36,6 +37,7 @@ export function LobbyView({
   lounge,
   myId,
   mySpeaking,
+  speakingIds = [], // Destructure so PlayerRosterGrid can highlight active speakers
   activeMutator,
   onOpenChaosModal,
   onExitRoom,
@@ -241,6 +243,7 @@ export function LobbyView({
         myId={myId}
         amIHost={amIHost}
         mySpeaking={mySpeaking}
+        speakingIds={speakingIds}
       />
 
       <div style={{ textAlign: 'center', fontSize: '0.78rem', color: 'var(--text-muted)' }}>

@@ -3,6 +3,7 @@ import { Compass, RefreshCw, Sofa, Users } from 'lucide-react';
 import { PublicRoomSummary } from '@nightfall/shared';
 import { socket } from '../socket/socketClient';
 import { getPlayerToken, getSavedRoom, saveActiveRoom } from '../socket/playerSession';
+import { getStoredFlex } from '../config/flexCatalog';
 import { GlassCard } from '../ui/primitives/GlassCard';
 import { PillButton } from '../ui/primitives/PillButton';
 import { AdminVerifyModal } from '../components/auth/AdminVerifyModal';
@@ -47,6 +48,7 @@ export function HubPage() {
         playerToken: getPlayerToken(),
         isPublic: true,
         startInLounge: true,
+        ...getStoredFlex(),
       },
       (res) => {
         if (res.ok && res.code) saveActiveRoom(res.code, name);
@@ -59,7 +61,7 @@ export function HubPage() {
     setMsg('');
     socket.emit(
       'room:join',
-      { code, playerName: name, playerToken: getPlayerToken() },
+      { code, playerName: name, playerToken: getPlayerToken(), ...getStoredFlex() },
       (res) => {
         if (res.ok) saveActiveRoom(code, name);
         else setMsg(res.error ?? 'Could not join room');

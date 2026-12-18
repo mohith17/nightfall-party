@@ -1,6 +1,6 @@
 import { ReactNode, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Compass, Gamepad2, Layers, Palette, Sparkles, UserCheck, Users } from 'lucide-react';
+import { Bell, Compass, Gamepad2, Layers, Palette, Sparkles, UserCheck, Users } from 'lucide-react';
 import { ThemeId } from '@nightfall/shared';
 import {
   ACTIVE_COMBO,
@@ -16,17 +16,24 @@ import { TalkToDevModal } from '../components/dev/TalkToDevModal';
 interface PublicLayoutProps {
   theme: ThemeId;
   onCycleTheme: () => void;
+  unreadNotifications: number;
+  onOpenBell: () => void;
   children: ReactNode;
 }
 
-export function PublicLayout({ theme, onCycleTheme, children }: PublicLayoutProps) {
+export function PublicLayout({
+  theme,
+  onCycleTheme,
+  unreadNotifications,
+  onOpenBell,
+  children,
+}: PublicLayoutProps) {
   const location = useLocation();
   const [devModalOpen, setDevModalOpen] = useState(false);
   const [backdropPlugin, setBackdropPlugin] = useState<BackdropPluginId>(
     () => (localStorage.getItem('afterhours_public_bg') as BackdropPluginId) || ACTIVE_COMBO.publicBackdrop
   );
 
-  // Cycle plug-and-play backdrops live so you can test combos on any theme
   const cycleBackdrop = () => {
     const idx = BACKDROP_OPTIONS.findIndex((b) => b.id === backdropPlugin);
     const next = BACKDROP_OPTIONS[(idx + 1) % BACKDROP_OPTIONS.length].id;
@@ -38,7 +45,7 @@ export function PublicLayout({ theme, onCycleTheme, children }: PublicLayoutProp
   const activeBgMeta = BACKDROP_OPTIONS.find((b) => b.id === backdropPlugin) ?? BACKDROP_OPTIONS[0];
 
   const navItems = [
-    { to: '/group', label: 'Group', icon: <Users size={14} />, matchPaths: ['/', '/group'], enabled: true },
+    { to: '/group', label: 'Group', icon: <Users size={14} />, matchPaths: ['/group'], enabled: true },
     { to: '/solo', label: 'Solo', icon: <Gamepad2 size={14} />, matchPaths: ['/solo'], enabled: FEATURES.soloPage },
     { to: '/hub', label: 'Live Hub', icon: <Compass size={14} />, matchPaths: ['/hub'], enabled: FEATURES.liveHub },
     { to: '/profile', label: 'Flex Closet', icon: <UserCheck size={14} />, matchPaths: ['/profile'], enabled: FEATURES.flexCloset },
@@ -46,7 +53,6 @@ export function PublicLayout({ theme, onCycleTheme, children }: PublicLayoutProp
 
   return (
     <div style={{ minHeight: '100dvh', position: 'relative' }}>
-      {/* Plug-and-Play Interactive Public Background (Auto-reverts if any plugin errors) */}
       <BackdropHost plugin={backdropPlugin} theme={theme} phaseName="LOBBY" inGame={false} />
 
       <header
@@ -54,7 +60,7 @@ export function PublicLayout({ theme, onCycleTheme, children }: PublicLayoutProp
           position: 'sticky',
           top: 10,
           zIndex: 40,
-          maxWidth: 820,
+          maxWidth: 860,
           margin: '0 auto',
           padding: '0 14px',
         }}
@@ -110,7 +116,6 @@ export function PublicLayout({ theme, onCycleTheme, children }: PublicLayoutProp
               );
             })}
 
-            {/* 1-Click Theme & Backdrop Combo Controls */}
             <button
               type="button"
               onClick={onCycleTheme}
@@ -131,11 +136,39 @@ export function PublicLayout({ theme, onCycleTheme, children }: PublicLayoutProp
             >
               <Layers size={13} color="var(--accent)" />
             </button>
+
+            {/* Notification Bell Inbox */}
+            <button
+              type="button"
+              onClick={onOpenBell}
+              title="Notifications & Room Invites"
+              className="bloomm-pill"
+              style={{
+                padding: '6px 10px',
+                fontSize: '0.72rem',
+                borderColor: unreadNotifications > 0 ? '#f59e0b' : 'var(--border-subtle)',
+              }}
+            >
+              <Bell size={13} color={unreadNotifications > 0 ? '#f59e0b' : 'var(--accent)'} />
+              {unreadNotifications > 0 && (
+                <span
+                  style={{
+                    background: '#f59e0b',
+                    color: '#111827',
+                    fontSize: '0.65rem',
+                    fontWeight: 900,
+                    padding: '0px 5px',
+                    borderRadius: 999,
+                  }}
+                >
+                  {unreadNotifications}
+                </span>
+              )}
+            </button>
           </nav>
         </div>
       </header>
 
-      {/* SafeBoundary ensures a broken landing experiment never white-screens the whole app */}
       <main style={{ position: 'relative', zIndex: 2, paddingBottom: 76 }}>
         <SafeBoundary
           name="PublicPage"

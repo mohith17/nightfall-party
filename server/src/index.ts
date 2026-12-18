@@ -48,7 +48,14 @@ fastify.get('/', async () => ({
   ...roomRegistry.getStats(io.engine.clientsCount, env.hasLiveKit),
 }));
 
-const makePlayer = (id: string, name: string, isHost: boolean, isAdmin: boolean): Player => ({
+const makePlayer = (
+  id: string,
+  name: string,
+  isHost: boolean,
+  isAdmin: boolean,
+  flexAura?: string,
+  flexTitle?: string
+): Player => ({
   id,
   name: name.trim() || 'Guest',
   avatarSeed: `${name}-${id.slice(0, 4)}`,
@@ -57,6 +64,8 @@ const makePlayer = (id: string, name: string, isHost: boolean, isAdmin: boolean)
   isConnected: true,
   isMuted: false,
   isAdmin,
+  flexAura: flexAura?.trim().slice(0, 24) || 'emerald',
+  flexTitle: flexTitle?.trim().slice(0, 32) || 'night-owl',
 });
 
 function deliverSummonToOnlineAdmin(alert: AdminSummonAlert): boolean {
@@ -164,24 +173,28 @@ io.on('connection', (socket) => {
     ack(await devContact.handleFeedback(myPlayerId(), payload));
   });
 
-  socket.on('room:create', ({ playerName, gameId, playerToken, isPublic, startInLounge }, ack) => {
-    try {
-      const id = playerToken || socket.id;
-      const isAdmin =
-        verifiedAdminTokens.has(id) && playerName.trim().toLowerCase() === 'mohh';
-      const room = roomRegistry.createRoom(makePlayer(id, playerName, true, isAdmin), gameId, {
-        isPublic,
-        startInLounge,
-      });
-      bindIdentity(room.state.code, id);
-      room.broadcastSync();
-      ack({ ok: true, code: room.state.code });
-    } catch (err) {
-      ack({ ok: false, error: (err as Error).message });
+  socket.on(
+    'room:create',
+    ({ playerName, gameId, playerToken, isPublic, startInLounge, flexAura, flexTitle }, ack) => {
+      try {
+        const id = playerToken || socket.id;
+        const isAdmin =
+          verifiedAdminTokens.has(id) && playerName.trim().toLowerCase() === 'mohh';
+        const room = roomRegistry.createRoom(
+          makePlayer(id, playerName, true, isAdmin, flexAura, flexTitle),
+          gameId,
+          { isPublic, startInLounge }
+        );
+        bindIdentity(room.state.code, id);
+        room.broadcastSync();
+        ack({ ok: true, code: room.state.code });
+      } catch (err) {
+        ack({ ok: false, error: (err as Error).message });
+      }
     }
-  });
+  );
 
-  socket.on('room:join', async ({ code, playerName, playerToken }, ack) => {
+  socket.on('room:join', async ({ code, playerName, playerToken, flexAura, flexTitle }, ack) => {
     const id = playerToken || socket.id;
     const room = roomRegistry.getRoom(code);
     if (!room) return ack({ ok: false, error: 'Room not found' });
@@ -189,7 +202,7 @@ io.on('connection', (socket) => {
       const isAdmin =
         verifiedAdminTokens.has(id) && playerName.trim().toLowerCase() === 'mohh';
       bindIdentity(room.state.code, id);
-      await room.addPlayer(makePlayer(id, playerName, false, isAdmin));
+      await room.addPlayer(makePlayer(id, playerName, false, isAdmin, flexAura, flexTitle));
       ack({ ok: true });
     } catch (err) {
       socketToIdentity.delete(socket.id);
@@ -217,6 +230,9 @@ io.on('connection', (socket) => {
   socket.on('room:setChaosMutator', (mutator) => void getRoom()?.setChaosMutator(myPlayerId(), mutator));
   socket.on('room:updateSettings', (s) => void getRoom()?.updateSettings(myPlayerId(), s));
   socket.on('room:claimConductor', () => void getRoom()?.claimConductor(myPlayerId()));
+  socket.on('player:updateFlex', ({ flexAura, flexTitle }) =>
+    void getRoom()?.updatePlayerFlex(myPlayerId(), flexAura, flexTitle)
+  );
   socket.on('game:start', () => void getRoom()?.startGame(myPlayerId()).catch((e: Error) => socket.emit('room:error', e.message)));
   socket.on('game:stop', () => void getRoom()?.stopToLobby(myPlayerId()));
   socket.on('game:resetToLobby', () => void getRoom()?.stopToLobby(myPlayerId()));

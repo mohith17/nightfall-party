@@ -18,6 +18,7 @@ import {
 import { Player } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
 import { UiScaleMode } from '../../ui/theme/useUiScale';
+import { getAuraMeta } from '../../config/flexCatalog';
 
 interface VoiceDockProps {
   roomCode: string;
@@ -165,10 +166,11 @@ export function VoiceDock({
             health === 'SFU_FAILED' ||
             (!inVoice && health !== 'CONNECTING');
           const hasWarn = health === 'AUTOPLAY_BLOCKED' || health === 'CONNECTING';
-          const talking = speakingSet.has(p.id) && !p.isMuted && !hasError;
+          const talking = speakingSet.has(p.id) && !p.isMuted && !hasError && !isNightPhase;
+          const aura = getAuraMeta(p.flexAura);
 
           const dotColor = talking
-            ? '#16a34a'
+            ? aura.color
             : hasError
               ? '#fb7185'
               : hasWarn
@@ -199,7 +201,7 @@ export function VoiceDock({
                     : 'var(--bg-pill)',
                 border: `1px solid ${
                   talking
-                    ? '#16a34a'
+                    ? aura.color
                     : hasError
                       ? 'rgba(251, 113, 133, 0.5)'
                       : 'var(--border-subtle)'
@@ -213,7 +215,7 @@ export function VoiceDock({
                   height: 8,
                   borderRadius: '50%',
                   background: dotColor,
-                  boxShadow: talking ? '0 0 8px #16a34a' : 'none',
+                  boxShadow: talking ? aura.glow : 'none',
                 }}
               />
               {p.id === myId ? `${p.name} (You)` : p.name}

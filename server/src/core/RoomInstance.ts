@@ -158,6 +158,8 @@ export class RoomInstance {
         this.clearDisconnectTimer(player.id);
         existing.isConnected = true;
         existing.name = cleanName;
+        if (player.flexAura) existing.flexAura = player.flexAura;
+        if (player.flexTitle) existing.flexTitle = player.flexTitle;
         if (this.state.status === 'IN_GAME' && this.gameState && this.engine.hasParticipantLeft?.(this.gameState, player.id)) {
           existing.inWaitingLounge = true;
         }
@@ -560,6 +562,16 @@ export class RoomInstance {
       });
       this.party.resetForNewMatch();
       this.broadcastSync(true);
+    });
+  }
+
+  async updatePlayerFlex(playerId: string, flexAura: string, flexTitle: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      const player = this.state.players.find((p) => p.id === playerId);
+      if (!player) return;
+      player.flexAura = flexAura.trim().slice(0, 24) || 'emerald';
+      player.flexTitle = flexTitle.trim().slice(0, 32) || 'night-owl';
+      this.broadcastSync(false);
     });
   }
 

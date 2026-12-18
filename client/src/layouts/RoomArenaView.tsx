@@ -246,6 +246,7 @@ export function RoomArenaView({
             lounge={loungeState}
             myId={myId}
             mySpeaking={voice.isSpeaking}
+            speakingIds={voice.speakingIds}
             activeMutator={chaosState.activeMutator}
             onOpenChaosModal={() => setChaosModalOpen(true)}
             onExitRoom={handleExit}

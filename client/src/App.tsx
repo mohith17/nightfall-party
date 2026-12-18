@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { Bell } from 'lucide-react';
 import { AdminSummonAlert, ThemeId } from '@nightfall/shared';
 import { socket } from './socket/socketClient';
 import { useRoomSync } from './socket/useRoomSync';
@@ -9,10 +10,12 @@ import { CursorSpotlight } from './ui/effects/CursorSpotlight';
 import { RiftTransition } from './ui/effects/RiftTransition';
 import { PublicLayout } from './layouts/PublicLayout';
 import { RoomArenaView } from './layouts/RoomArenaView';
+import { LandingHost } from './pages/LandingHost';
 import { HomePage } from './pages/HomePage';
 import { SoloPage } from './pages/SoloPage';
 import { HubPage } from './pages/HubPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { BellNotification, NotificationCenter } from './components/dev/NotificationCenter';
 
 function RoomInviteRedirect() {
   const { code } = useParams();
@@ -20,26 +23,64 @@ function RoomInviteRedirect() {
   return <Navigate to={clean ? `/group?room=${clean}` : '/group'} replace />;
 }
 
+function loadBellItems(): BellNotification[] {
+  try {
+    const raw = sessionStorage.getItem('afterhours_bell_items');
+    return raw ? (JSON.parse(raw) as BellNotification[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function App() {
   const { payload, myId, error } = useRoomSync();
   const navigate = useNavigate();
   const [exitedRoomCode, setExitedRoomCode] = useState<string | null>(null);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [bellItems, setBellItems] = useState<BellNotification[]>(loadBellItems);
   const [adminSummonToast, setAdminSummonToast] = useState<AdminSummonAlert | null>(null);
-  const [toastReplyText, setToastReplyText] = useState('');
   const [devReplyBanner, setDevReplyBanner] = useState<string | null>(null);
   const [publicTheme, setPublicTheme] = useState<ThemeId>(
     () => (localStorage.getItem('afterhours_public_theme') as ThemeId) || 'midnight-slate'
   );
 
+  // Persist incoming summon alerts & Dev replies into the Notification Bell inbox
   useEffect(() => {
+    const pushItem = (item: BellNotification) => {
+      setBellItems((prev) => {
+        const next = [item, ...prev].slice(0, 20);
+        sessionStorage.setItem('afterhours_bell_items', JSON.stringify(next));
+        return next;
+      });
+    };
+
     const onAdminSummon = (alert: AdminSummonAlert) => {
       setAdminSummonToast(alert);
-      setToastReplyText('');
+      pushItem({
+        id: alert.id,
+        kind: 'SUMMON',
+        title: `🚨 Summon from ${alert.fromName}${alert.roomCode ? ` (${alert.roomCode})` : ''}`,
+        body: alert.note,
+        roomCode: alert.roomCode || undefined,
+        joinUrl: alert.joinUrl,
+        timestamp: alert.timestamp,
+        read: false,
+      });
     };
+
     const onAdminReply = ({ fromName, text }: { fromName: string; text: string }) => {
       setDevReplyBanner(`👑 ${fromName}: “${text}”`);
       window.setTimeout(() => setDevReplyBanner(null), 9_000);
+      pushItem({
+        id: `reply-${Date.now()}`,
+        kind: 'DEV_REPLY',
+        title: `👑 ${fromName} replied`,
+        body: text,
+        timestamp: Date.now(),
+        read: false,
+      });
     };
+
     socket.on('dev:adminSummon', onAdminSummon);
     socket.on('dev:adminReply', onAdminReply);
     return () => {
@@ -47,6 +88,22 @@ export function App() {
       socket.off('dev:adminReply', onAdminReply);
     };
   }, []);
+
+  const openBell = () => {
+    setBellOpen(true);
+    setBellItems((prev) => {
+      const marked = prev.map((item) => ({ ...item, read: true }));
+      sessionStorage.setItem('afterhours_bell_items', JSON.stringify(marked));
+      return marked;
+    });
+  };
+
+  const clearBell = () => {
+    setBellItems([]);
+    sessionStorage.removeItem('afterhours_bell_items');
+  };
+
+  const unreadCount = bellItems.filter((i) => !i.read).length;
 
   useEffect(() => {
     if (!payload) setExitedRoomCode(null);
@@ -125,15 +182,6 @@ export function App() {
     navigate('/group', { replace: true });
   };
 
-  const sendToastReply = (customText?: string) => {
-    if (!adminSummonToast?.roomCode) return;
-    const text = (customText ?? toastReplyText).trim();
-    if (!text) return;
-    socket.emit('admin:replySummon', { roomCode: adminSummonToast.roomCode, text }, (res) => {
-      if (res.ok) setAdminSummonToast(null);
-    });
-  };
-
   return (
     <>
       {FEATURES.cursorSpotlight && <CursorSpotlight />}
@@ -150,119 +198,65 @@ export function App() {
         </div>
       )}
 
-      {/* Shown to players when the Dev replies back to their Summon */}
-      {devReplyBanner && (
-        <div
-          className="bloomm-card"
-          style={{
-            position: 'fixed',
-            top: 16,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 96,
-            padding: '10px 16px',
-            borderColor: 'var(--accent)',
-            fontSize: '0.82rem',
-            fontWeight: 800,
-          }}
-        >
-          {devReplyBanner}
-        </div>
-      )}
-
-      {/* Live Admin Summon Toast with 1-Tap Quick Reply */}
-      {adminSummonToast && (
-        <div
-          className="bloomm-card"
-          style={{
-            position: 'fixed',
-            top: 16,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 97,
-            padding: '12px 15px',
-            borderColor: '#f59e0b',
-            display: 'grid',
-            gap: 8,
-            width: 'min(440px, 92vw)',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <div style={{ fontSize: '0.8rem', fontWeight: 800 }}>
-              🚨 {adminSummonToast.fromName} ({adminSummonToast.roomCode || 'Home'}): “{adminSummonToast.note}”
-            </div>
-            <button
-              type="button"
-              onClick={() => setAdminSummonToast(null)}
-              className="bloomm-pill"
-              style={{ padding: '3px 8px', fontSize: '0.72rem' }}
-            >
-              ✕
-            </button>
-          </div>
-
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <a
-              href={adminSummonToast.joinUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="bloomm-btn-primary"
-              style={{ padding: '5px 11px', fontSize: '0.73rem', textDecoration: 'none' }}
-            >
-              🚀 Join {adminSummonToast.roomCode || 'Room'}
-            </a>
-            {adminSummonToast.roomCode && (
-              <button
-                type="button"
-                onClick={() => sendToastReply('Heyy thanks for the invite, I’ll join real soon! 🔥')}
-                className="bloomm-pill"
-                style={{ padding: '5px 10px', fontSize: '0.72rem', borderColor: '#f59e0b' }}
-              >
-                ⚡ “Joining soon!”
-              </button>
-            )}
-          </div>
-
-          {adminSummonToast.roomCode && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                sendToastReply();
-              }}
-              style={{ display: 'flex', gap: 6 }}
-            >
-              <input
-                placeholder="Type a custom reply back to their room..."
-                value={toastReplyText}
-                onChange={(e) => setToastReplyText(e.target.value)}
-                className="bloomm-pill"
-                style={{ flex: 1, minWidth: 0, padding: '6px 10px', fontSize: '0.74rem', cursor: 'text' }}
-              />
-              <button type="submit" className="bloomm-btn-primary" style={{ padding: '6px 12px', fontSize: '0.74rem' }}>
-                Send
-              </button>
-            </form>
-          )}
-        </div>
-      )}
+      <NotificationCenter
+        items={bellItems}
+        open={bellOpen}
+        onClose={() => setBellOpen(false)}
+        onClearAll={clearBell}
+        activeSummonToast={adminSummonToast}
+        onDismissSummonToast={() => setAdminSummonToast(null)}
+        devReplyBanner={devReplyBanner}
+      />
 
       {activePayload ? (
-        <RoomArenaView
-          activePayload={activePayload}
-          effectiveTheme={effectiveTheme}
-          myId={myId}
-          onExitRoom={handleExitRoom}
-        />
+        <>
+          <RoomArenaView
+            activePayload={activePayload}
+            effectiveTheme={effectiveTheme}
+            myId={myId}
+            onExitRoom={handleExitRoom}
+          />
+          {/* Compact in-room Bell button (appears when you have alerts or are verified Admin) */}
+          {(bellItems.length > 0 || liveMe?.isAdmin) && (
+            <button
+              type="button"
+              onClick={openBell}
+              title="Open Notification Bell Inbox"
+              className="bloomm-pill"
+              style={{
+                position: 'fixed',
+                right: 14,
+                bottom: 'calc(var(--nightfall-dock-h, 128px) + 12px)',
+                zIndex: 58,
+                padding: '7px 11px',
+                borderColor: unreadCount > 0 ? '#f59e0b' : 'var(--accent)',
+                boxShadow: '0 8px 20px rgba(0, 0, 0, 0.25)',
+              }}
+            >
+              <Bell size={14} color={unreadCount > 0 ? '#f59e0b' : 'var(--accent)'} />
+              {unreadCount > 0 && (
+                <span style={{ fontSize: '0.72rem', fontWeight: 900, color: '#f59e0b' }}>
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+          )}
+        </>
       ) : (
-        <PublicLayout theme={effectiveTheme} onCycleTheme={cyclePublicTheme}>
+        <PublicLayout
+          theme={effectiveTheme}
+          onCycleTheme={cyclePublicTheme}
+          unreadNotifications={unreadCount}
+          onOpenBell={openBell}
+        >
           <Routes>
-            <Route path="/" element={<HomePage />} />
+            <Route path="/" element={<LandingHost />} />
             <Route path="/group" element={<HomePage />} />
             {FEATURES.soloPage && <Route path="/solo" element={<SoloPage />} />}
             {FEATURES.liveHub && <Route path="/hub" element={<HubPage />} />}
             {FEATURES.flexCloset && <Route path="/profile" element={<ProfilePage />} />}
             <Route path="/room/:code" element={<RoomInviteRedirect />} />
-            <Route path="*" element={<Navigate to="/group" replace />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </PublicLayout>
       )}

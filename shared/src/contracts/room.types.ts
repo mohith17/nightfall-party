@@ -28,7 +28,9 @@ export interface Player {
   isConductor: boolean;
   isConnected: boolean;
   isMuted: boolean;
-  isAdmin?: boolean;        // True ONLY after verifying the admin PIN on the server
+  isAdmin?: boolean;
+  flexAura?: string;        // Equipped speaking-ring aura ID (e.g. 'emerald', 'gold', 'cyber')
+  flexTitle?: string;       // Equipped title badge ID (e.g. 'night-owl', 'gaslighter')
   inWaitingLounge?: boolean;
   readyInLobby?: boolean;
   voiceHealth?: VoiceHealthStatus;
@@ -42,10 +44,10 @@ export interface ChatMessage {
   channel: ChatChannel;
   timestamp: number;
   edited?: boolean;
-  targetPlayerId?: string;  // Restricts private admin alerts strictly to verified admin
-  actionUrl?: string;       // Clickable room invite link rendered inside the chatbox
+  targetPlayerId?: string;
+  actionUrl?: string;
   actionLabel?: string;
-  summonRoomCode?: string;  // Room code that summoned the Dev (enables direct reply)
+  summonRoomCode?: string;
 }
 
 export interface RoomPoll {

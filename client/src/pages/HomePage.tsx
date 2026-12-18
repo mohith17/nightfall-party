@@ -3,6 +3,7 @@ import { Globe, Lock, Sofa, Sparkles, Users, Wifi, WifiOff } from 'lucide-react'
 import { ServerStatsPayload } from '@nightfall/shared';
 import { SERVER_URL, socket } from '../socket/socketClient';
 import { getPlayerToken, getSavedRoom, saveActiveRoom } from '../socket/playerSession';
+import { getStoredFlex } from '../config/flexCatalog';
 import { GlassCard } from '../ui/primitives/GlassCard';
 import { PillButton } from '../ui/primitives/PillButton';
 import { GAME_MODES, GameModeSelector } from '../components/home/GameModeSelector';
@@ -103,6 +104,7 @@ export function HomePage() {
         playerToken: getPlayerToken(),
         isPublic: isPublicRoom,
         startInLounge,
+        ...getStoredFlex(),
       },
       (res) => {
         window.clearTimeout(timer);
@@ -127,7 +129,7 @@ export function HomePage() {
 
     socket.emit(
       'room:join',
-      { code: code.toUpperCase(), playerName: name, playerToken: getPlayerToken() },
+      { code: code.toUpperCase(), playerName: name, playerToken: getPlayerToken(), ...getStoredFlex() },
       (res) => {
         window.clearTimeout(timer);
         setBusy(false);

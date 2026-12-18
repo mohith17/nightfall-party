@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Track } from 'livekit-client';
 import { Flame, Video } from 'lucide-react';
 import { Player } from '@nightfall/shared';
+import { getAuraMeta } from '../../config/flexCatalog';
 
 interface FaceOffCamStripProps {
   players: Player[];
@@ -26,6 +27,7 @@ function CircularVideoBubble({
   isHotSeat: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const aura = getAuraMeta(player.flexAura);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -36,22 +38,10 @@ function CircularVideoBubble({
     };
   }, [track]);
 
-  const borderColor = isHotSeat
-    ? '#e11d48'
-    : isSpeaking
-      ? '#16a34a'
-      : 'var(--border-subtle)';
+  const borderColor = isHotSeat ? '#e11d48' : isSpeaking ? aura.color : 'var(--border-subtle)';
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: 4,
-        flexShrink: 0,
-      }}
-    >
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, flexShrink: 0 }}>
       <div
         style={{
           width: 72,
@@ -59,13 +49,10 @@ function CircularVideoBubble({
           borderRadius: '50%',
           overflow: 'hidden',
           border: `3px solid ${borderColor}`,
-          boxShadow: isHotSeat
-            ? '0 0 14px rgba(225, 29, 72, 0.5)'
-            : isSpeaking
-              ? '0 0 12px rgba(22, 163, 74, 0.45)'
-              : 'none',
+          boxShadow: isHotSeat ? '0 0 14px rgba(225, 29, 72, 0.5)' : isSpeaking ? aura.glow : 'none',
           background: '#0f172a',
           position: 'relative',
+          transition: 'border-color 140ms ease, box-shadow 140ms ease',
         }}
       >
         <video
@@ -114,14 +101,7 @@ export function FaceOffCamStrip({
   const speakingSet = new Set(speakingIds);
 
   return (
-    <div
-      className="bloomm-card"
-      style={{
-        maxWidth: 640,
-        margin: '12px auto 0',
-        padding: '10px 14px',
-      }}
-    >
+    <div className="bloomm-card" style={{ maxWidth: 640, margin: '12px auto 0', padding: '10px 14px' }}>
       <div
         style={{
           display: 'flex',
@@ -136,15 +116,7 @@ export function FaceOffCamStrip({
         <Video size={13} /> FACE-OFF CAMS ({activeCamPlayers.length} LIVE — AUTO-OFF AT NIGHT)
       </div>
 
-      <div
-        style={{
-          display: 'flex',
-          gap: 14,
-          overflowX: 'auto',
-          paddingBottom: 2,
-          scrollbarWidth: 'none',
-        }}
-      >
+      <div style={{ display: 'flex', gap: 14, overflowX: 'auto', paddingBottom: 2, scrollbarWidth: 'none' }}>
         {activeCamPlayers.map((p) => (
           <CircularVideoBubble
             key={p.id}
