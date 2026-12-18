@@ -4,6 +4,8 @@ import {
   ChevronDown,
   Copy,
   EyeOff,
+  Globe,
+  Lock,
   LogOut,
   Moon,
   Palette,
@@ -94,6 +96,32 @@ export function LobbyHeaderBar({ room, amIHost, onExitRoom }: LobbyHeaderBarProp
         ref={controlsRef}
         style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', position: 'relative', zIndex: 50 }}
       >
+        {/* Always-Visible Public / Private Room Switch (Host can toggle in Lounge or Game Setup) */}
+        <PillButton
+          active={room.isPublic}
+          disabled={!amIHost}
+          onClick={() => socket.emit('room:setPublic', !room.isPublic)}
+          title={
+            amIHost
+              ? room.isPublic
+                ? 'Room is Public on /hub — tap to make Private'
+                : 'Room is Private (code only) — tap to list on /hub'
+              : room.isPublic
+                ? 'Public room (listed on /hub)'
+                : 'Private invite-only room'
+          }
+          style={{
+            padding: '6px 11px',
+            fontSize: '0.74rem',
+            fontWeight: 800,
+            borderColor: room.isPublic ? '#22c55e' : 'var(--border-subtle)',
+            color: room.isPublic ? '#22c55e' : 'var(--text-primary)',
+          }}
+        >
+          {room.isPublic ? <Globe size={13} /> : <Lock size={13} />}
+          <span>{room.isPublic ? 'Public' : 'Private'}</span>
+        </PillButton>
+
         <div style={{ position: 'relative' }}>
           <PillButton
             onClick={() => setOpenMenu((m) => (m === 'THEME' ? null : 'THEME'))}

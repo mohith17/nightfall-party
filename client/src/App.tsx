@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Bell } from 'lucide-react';
 import { AdminSummonAlert, ThemeId } from '@nightfall/shared';
 import { socket } from './socket/socketClient';
@@ -36,6 +36,16 @@ function loadBellItems(): BellNotification[] {
 export function App() {
   const { payload, myId, error } = useRoomSync();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  // Disable browser scroll-restoration jump on refresh and reset scroll cleanly on route switches
+  useEffect(() => {
+    if ('scrollRestoration' in window.history) {
+      window.history.scrollRestoration = 'manual';
+    }
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [location.pathname]);
+
   const [exitedRoomCode, setExitedRoomCode] = useState<string | null>(null);
   const [bellOpen, setBellOpen] = useState(false);
   const [bellItems, setBellItems] = useState<BellNotification[]>(loadBellItems);

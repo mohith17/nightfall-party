@@ -2,15 +2,17 @@
 // Flip any flag here to enable/disable modules cleanly without deleting code.
 
 export type BackdropPluginId = 'nebula-mesh' | 'living-scenery' | 'pure-gradient';
-export type LandingSkinId = 'classic-hub' | 'custom-v2';
+export type LandingSkinId = 'afterhours-hero' | 'classic-hub';
 
 export interface FeatureFlags {
-  soloPage: boolean;        // Off until Solo games are ready
+  startingPage: boolean;    // Dedicated Starting Page on /
+  viralShareCard: boolean;  // 1-tap 9:16 WhatsApp / IG Story recap PNG generator
+  soloPage: boolean;        // Solo Hub + Focus Loft + Fakeout Reflex
   liveHub: boolean;         // /hub Public Lounges directory
-  flexCloset: boolean;      // /profile Cosmetics & Auras preview
+  flexCloset: boolean;      // /profile Cosmetics & Auras
   talkToDev: boolean;       // Lonely Dev summon & Gmail feedback modal
-  chillLounge: boolean;     // Sprint 3B: Synced YouTube Jukebox + Icebreaker Deck
-  sideBooths: boolean;      // Sprint 3B: 0ms Room-under-Room voice booths
+  chillLounge: boolean;     // Synced YouTube Jukebox + Icebreaker Deck
+  sideBooths: boolean;      // 0ms Room-under-Room voice booths
   cursorSpotlight: boolean; // Desktop radial cursor glow
   riftTransition: boolean;  // Matrix rain transition between screens
 }
@@ -21,7 +23,9 @@ export function isSafeModeUrl(): boolean {
 }
 
 export const FEATURES: FeatureFlags = {
-  soloPage: false,
+  startingPage: true,
+  viralShareCard: true,
+  soloPage: true,
   liveHub: true,
   flexCloset: true,
   talkToDev: true,
@@ -34,7 +38,7 @@ export const FEATURES: FeatureFlags = {
 export const ACTIVE_COMBO = {
   publicBackdrop: (isSafeModeUrl() ? 'pure-gradient' : 'nebula-mesh') as BackdropPluginId,
   roomBackdrop: (isSafeModeUrl() ? 'pure-gradient' : 'living-scenery') as BackdropPluginId,
-  landingSkin: 'classic-hub' as LandingSkinId,
+  landingSkin: 'afterhours-hero' as LandingSkinId,
 };
 
 export const BACKDROP_OPTIONS: { id: BackdropPluginId; label: string }[] = [

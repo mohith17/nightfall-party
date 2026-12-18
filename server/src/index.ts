@@ -24,6 +24,8 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(fastify.server
     origin: env.clientOrigin,
     methods: ['GET', 'POST'],
   },
+  pingInterval: 10_000,
+  pingTimeout: 8_000,
 });
 
 const gameRegistry = new GameRegistry();
@@ -49,14 +51,17 @@ const roomRegistry = new RoomRegistry(
 );
 
 const socketToIdentity = new Map<string, { code: string; playerId: string }>();
+const socketToDevice = new Map<string, string>(); // socket.id -> unique browser deviceId
 const verifiedAdminTokens = new Set<string>();
 const onlineAdminSockets = new Map<string, string>();
+
+const getUniqueOnlineCount = () => new Set(socketToDevice.values()).size;
 
 fastify.get('/', async () => ({
   ok: true,
   service: 'afterhours-server',
   corsOrigin: env.clientOrigin,
-  ...roomRegistry.getStats(io.engine.clientsCount, env.hasLiveKit),
+  ...roomRegistry.getStats(getUniqueOnlineCount(), env.hasLiveKit),
 }));
 
 const makePlayer = (
@@ -108,6 +113,10 @@ function deliverSummonToOnlineAdmin(alert: AdminSummonAlert): boolean {
 }
 
 io.on('connection', (socket) => {
+  const deviceId =
+    (socket.handshake.auth?.deviceId as string | undefined)?.trim() || socket.id;
+  socketToDevice.set(socket.id, deviceId);
+
   const getIdentity = () => socketToIdentity.get(socket.id);
   const getRoom = () => {
     const ident = getIdentity();
@@ -135,7 +144,7 @@ io.on('connection', (socket) => {
   };
 
   socket.on('server:getStats', (ack) => {
-    ack(roomRegistry.getStats(io.engine.clientsCount, env.hasLiveKit));
+    ack(roomRegistry.getStats(getUniqueOnlineCount(), env.hasLiveKit));
   });
 
   socket.on('server:listPublicRooms', (ack) => {
@@ -302,6 +311,7 @@ io.on('connection', (socket) => {
   socket.on('party:anonWhisper', (text) => void getRoom()?.sendAnonymousWhisper(myPlayerId(), text));
 
   socket.on('disconnect', () => {
+    socketToDevice.delete(socket.id);
     onlineAdminSockets.delete(socket.id);
     const ident = getIdentity();
     socketToIdentity.delete(socket.id);
