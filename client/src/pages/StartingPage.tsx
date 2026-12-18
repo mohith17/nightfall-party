@@ -2,23 +2,63 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
+  Award,
+  Brain,
+  Coffee,
   Disc3,
   DoorOpen,
   EyeOff,
+  Gamepad2,
   Mic,
   Moon,
   Radio,
+  Share2,
   ShieldCheck,
   Sofa,
   Sparkles,
+  Theater,
   Users,
+  Zap,
 } from 'lucide-react';
 import { ServerStatsPayload } from '@nightfall/shared';
 import { socket } from '../socket/socketClient';
 import { GlassCard } from '../ui/primitives/GlassCard';
 import { PillButton } from '../ui/primitives/PillButton';
 
-const MODE_SHOWCASE = [
+const HOUSE_PERKS = [
+  {
+    icon: <Mic size={18} />,
+    title: 'Phase-Isolated Voice',
+    desc: 'Mics auto-lock during secret night turns & route eliminated players to Ghost channels automatically.',
+  },
+  {
+    icon: <DoorOpen size={18} />,
+    title: '0ms Side Booths',
+    desc: 'Hop from the Main Lounge into private Side Booths and back without ever dropping LiveKit audio.',
+  },
+  {
+    icon: <Disc3 size={18} />,
+    title: 'Synced Lo-Fi Jukebox',
+    desc: 'Paste any YouTube link + flip Chill, Spicy, or Chaos Icebreaker cards to keep vibes alive.',
+  },
+  {
+    icon: <Coffee size={18} />,
+    title: 'Solo Focus Loft & Daily Games',
+    desc: 'Layer procedural rain, brown noise & Pomodoro focus—or crack 3 daily IST deduction puzzles solo.',
+  },
+  {
+    icon: <Award size={18} />,
+    title: 'Cloud Streaks & Flex Auras',
+    desc: 'Optional 1-tap Google sync saves your match history, win streaks & glowing voice-ring cosmetics.',
+  },
+  {
+    icon: <Share2 size={18} />,
+    title: '9:16 Story Recap Cards',
+    desc: 'Export a crisp 1080×1920 MVP award PNG after every match for instant WhatsApp Status & IG Stories.',
+  },
+];
+
+const VOICE_MODES = [
   {
     id: 'mafia',
     title: 'Nightfall: Mafia',
@@ -49,22 +89,12 @@ const MODE_SHOWCASE = [
   },
 ];
 
-const HOUSE_PERKS = [
-  {
-    icon: <Mic size={18} />,
-    title: 'Phase-Isolated Voice',
-    desc: 'Mics auto-lock during secret night turns & split into Ghost channels automatically.',
-  },
-  {
-    icon: <DoorOpen size={18} />,
-    title: '0ms Side Booths',
-    desc: 'Hop out of the Main Lounge into private Side Booths without dropping LiveKit audio.',
-  },
-  {
-    icon: <Disc3 size={18} />,
-    title: 'Synced Lo-Fi Jukebox',
-    desc: 'Drop any YouTube track + Icebreaker cards to chill between rounds.',
-  },
+const SOLO_PREVIEW = [
+  { label: '☕ Focus Loft + Rain Mixer', icon: <Coffee size={14} /> },
+  { label: '🔍 Midnight Alibi (Daily)', icon: <Sparkles size={14} /> },
+  { label: '🌡️ Desi Word Pulse (Daily)', icon: <Brain size={14} /> },
+  { label: '🎭 Read the Room Mafia Drill', icon: <Theater size={14} /> },
+  { label: '⚡ Fakeout Reflex Run', icon: <Zap size={14} /> },
 ];
 
 export function StartingPage() {
@@ -102,6 +132,7 @@ export function StartingPage() {
 
   return (
     <div style={{ maxWidth: 920, margin: '26px auto 0', padding: '0 16px', display: 'grid', gap: 18 }}>
+      {/* Hero Banner */}
       <GlassCard
         style={{
           padding: '34px 26px',
@@ -132,40 +163,46 @@ export function StartingPage() {
             fontWeight: 900,
             lineHeight: 1.12,
             letterSpacing: -0.6,
-            maxWidth: 680,
+            maxWidth: 700,
           }}
         >
           Your squad’s <span style={{ color: 'var(--accent)' }}>late-night house</span> for voice
-          hangouts & chaos games.
+          hangouts, solo focus & chaos games.
         </h1>
 
-        <p style={{ fontSize: '0.95rem', color: 'var(--text-muted)', maxWidth: 560, lineHeight: 1.55 }}>
-          Zero downloads. Zero login walls. Chill in a synced Lo-Fi Lounge, hop into 0ms private Side
-          Booths, or launch 15-player voice deduction rounds in 3 seconds.
+        <p style={{ fontSize: '0.95rem', color: 'var(--text-muted)', maxWidth: 590, lineHeight: 1.55 }}>
+          Zero downloads. Zero login walls. Hang out in synced Lo-Fi Lounges with 0ms Side Booths,
+          launch 15-player voice deduction games, or play daily IST solo mysteries anytime.
         </p>
 
+        {/* Primary Action CTAs */}
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
           <PillButton
             variant="primary"
             onClick={() => navigate('/group')}
-            style={{ padding: '12px 22px', fontSize: '0.9rem' }}
+            style={{ padding: '12px 22px', fontSize: '0.88rem' }}
           >
             <Users size={16} /> Host a Squad Room <ArrowRight size={15} />
           </PillButton>
 
           <PillButton
-            onClick={() => navigate('/hub')}
+            onClick={() => navigate('/solo')}
             style={{
-              padding: '12px 20px',
-              fontSize: '0.88rem',
+              padding: '12px 19px',
+              fontSize: '0.86rem',
               borderColor: 'var(--accent)',
               color: 'var(--accent)',
             }}
           >
-            <Sofa size={16} /> Browse Live Lounges
+            <Gamepad2 size={16} /> Solo Arcade & Focus
+          </PillButton>
+
+          <PillButton onClick={() => navigate('/hub')} style={{ padding: '12px 19px', fontSize: '0.86rem' }}>
+            <Sofa size={16} /> Live Lounges
           </PillButton>
         </div>
 
+        {/* Instant 4-Letter Code Jump Bar */}
         <form
           onSubmit={handleQuickJoin}
           style={{ display: 'flex', gap: 8, marginTop: 4, width: '100%', maxWidth: 340 }}
@@ -184,7 +221,8 @@ export function StartingPage() {
         </form>
       </GlassCard>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>
+      {/* 6 Signature AfterHours Platform Features */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 12 }}>
         {HOUSE_PERKS.map((perk) => (
           <GlassCard key={perk.title} style={{ padding: 18, display: 'grid', gap: 8 }}>
             <div
@@ -200,16 +238,17 @@ export function StartingPage() {
             >
               {perk.icon}
             </div>
-            <div style={{ fontWeight: 800, fontSize: '0.96rem' }}>{perk.title}</div>
+            <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>{perk.title}</div>
             <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>{perk.desc}</div>
           </GlassCard>
         ))}
       </div>
 
+      {/* 4 Built-In Voice Game Modes */}
       <div style={{ display: 'grid', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 4px' }}>
           <span style={{ fontSize: '0.76rem', fontWeight: 900, letterSpacing: 0.8, color: 'var(--accent)' }}>
-            4 BUILT-IN VOICE GAMES · ZERO INSTALL
+            4 SQUAD VOICE GAMES · UP TO 15 PLAYERS
           </span>
           <button
             type="button"
@@ -229,7 +268,7 @@ export function StartingPage() {
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
-          {MODE_SHOWCASE.map((mode) => (
+          {VOICE_MODES.map((mode) => (
             <GlassCard
               key={mode.id}
               interactive
@@ -248,6 +287,32 @@ export function StartingPage() {
           ))}
         </div>
       </div>
+
+      {/* 5 Solo Arcade & Focus Loft Strip */}
+      <GlassCard style={{ padding: 18, display: 'grid', gap: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <span style={{ fontSize: '0.76rem', fontWeight: 900, letterSpacing: 0.8, color: 'var(--accent)' }}>
+            5 SOLO EXPERIENCES · ZERO SQUAD NEEDED
+          </span>
+          <PillButton onClick={() => navigate('/solo')} style={{ padding: '5px 12px', fontSize: '0.74rem' }}>
+            Enter Solo Arcade →
+          </PillButton>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {SOLO_PREVIEW.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onClick={() => navigate('/solo')}
+              className="bloomm-pill"
+              style={{ padding: '6px 12px', fontSize: '0.75rem' }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </GlassCard>
     </div>
   );
 }
