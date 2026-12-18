@@ -16,6 +16,7 @@ import { RoomRegistry } from './core/RoomRegistry.js';
 import { LiveKitVoiceManager } from './voice/LiveKitVoiceManager.js';
 import { DevContactService } from './services/DevContactService.js';
 import { SupabaseStatsService } from './services/SupabaseStatsService.js';
+import { PaymentService } from './services/PaymentService.js';
 
 const fastify = Fastify({ logger: true });
 
@@ -37,6 +38,7 @@ gameRegistry.register(new WavelengthEngine());
 const livekit = new LiveKitVoiceManager();
 const devContact = new DevContactService();
 const supabaseStats = new SupabaseStatsService();
+const paymentService = new PaymentService();
 const roomRegistry = new RoomRegistry(
   gameRegistry,
   io,
@@ -63,6 +65,59 @@ fastify.get('/', async () => ({
   corsOrigin: env.clientOrigin,
   ...roomRegistry.getStats(getUniqueOnlineCount(), env.hasLiveKit),
 }));
+
+fastify.addHook('onRequest', async (request, reply) => {
+  if (!request.url.startsWith('/api/')) return;
+  const allowOrigin =
+    env.clientOrigin === '*' ? (request.headers.origin ?? '*') : env.clientOrigin;
+  reply.header('Access-Control-Allow-Origin', allowOrigin);
+  reply.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  reply.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  if (request.method === 'OPTIONS') return reply.code(204).send();
+});
+
+fastify.get('/api/payments/config', async () => paymentService.getPublicConfig());
+
+fastify.post('/api/payments/create-order', async (request, reply) => {
+  const body = (request.body ?? {}) as { packId?: string; note?: string; customAmountInr?: number };
+  const result = await paymentService.createOrder(
+    body.packId ?? '',
+    body.note ?? '',
+    body.customAmountInr
+  );
+  return reply.code(result.ok ? 200 : 400).send(result);
+});
+
+fastify.post('/api/payments/verify', async (request, reply) => {
+  const body = (request.body ?? {}) as {
+    packId?: string;
+    orderId?: string;
+    paymentId?: string;
+    signature?: string;
+    supporterName?: string;
+    note?: string;
+  };
+  const authHeader = request.headers.authorization ?? '';
+  const accessToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  const result = await paymentService.verifyAndFulfill({
+    packId: body.packId ?? '',
+    orderId: body.orderId ?? '',
+    paymentId: body.paymentId ?? '',
+    signature: body.signature ?? '',
+    accessToken,
+    supporterName: body.supporterName,
+    note: body.note,
+  });
+  return reply.code(result.ok ? 200 : 400).send(result);
+});
+
+fastify.post('/api/payments/claim-pack', async (request, reply) => {
+  const body = (request.body ?? {}) as { packItemId?: string };
+  const authHeader = request.headers.authorization ?? '';
+  const accessToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  const result = await paymentService.claimPackWithCredit(accessToken, body.packItemId ?? '');
+  return reply.code(result.ok ? 200 : 400).send(result);
+});
 
 const makePlayer = (
   id: string,

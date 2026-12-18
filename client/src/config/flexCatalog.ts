@@ -1,5 +1,3 @@
-// Central catalog for AfterHours Speaking-Ring Auras & Flex Title badges
-
 export interface AuraStyle {
   id: string;
   label: string;
@@ -15,41 +13,11 @@ export interface FlexTitle {
 }
 
 export const AURA_STYLES: AuraStyle[] = [
-  {
-    id: 'emerald',
-    label: 'Classic Mint',
-    color: '#22c55e',
-    glow: '0 0 18px rgba(34, 197, 94, 0.65)',
-    free: true,
-  },
-  {
-    id: 'rose',
-    label: 'Velvet Rose',
-    color: '#fb7185',
-    glow: '0 0 18px rgba(251, 113, 133, 0.68)',
-    free: true,
-  },
-  {
-    id: 'violet',
-    label: 'Midnight Pulse',
-    color: '#a78bfa',
-    glow: '0 0 18px rgba(167, 139, 250, 0.7)',
-    free: true,
-  },
-  {
-    id: 'gold',
-    label: 'VIP Sovereign Gold',
-    color: '#f59e0b',
-    glow: '0 0 22px rgba(245, 158, 11, 0.8)',
-    free: false,
-  },
-  {
-    id: 'cyber',
-    label: 'Neon Prism Cyan',
-    color: '#38bdf8',
-    glow: '0 0 22px rgba(56, 189, 248, 0.8)',
-    free: false,
-  },
+  { id: 'emerald', label: 'Classic Mint', color: '#22c55e', glow: '0 0 18px rgba(34, 197, 94, 0.65)', free: true },
+  { id: 'rose', label: 'Velvet Rose', color: '#fb7185', glow: '0 0 18px rgba(251, 113, 133, 0.68)', free: true },
+  { id: 'violet', label: 'Midnight Pulse', color: '#a78bfa', glow: '0 0 18px rgba(167, 139, 250, 0.7)', free: true },
+  { id: 'gold', label: 'VIP Sovereign Gold', color: '#f59e0b', glow: '0 0 22px rgba(245, 158, 11, 0.8)', free: false },
+  { id: 'cyber', label: 'Neon Prism Cyan', color: '#38bdf8', glow: '0 0 22px rgba(56, 189, 248, 0.8)', free: false },
 ];
 
 export const FLEX_TITLES: FlexTitle[] = [
@@ -65,10 +33,13 @@ export function isAdminVerifiedSession(): boolean {
   return sessionStorage.getItem('afterhours_admin_verified') === '1';
 }
 
+export function isPlusUnlockedLocally(): boolean {
+  if (typeof window === 'undefined') return false;
+  return localStorage.getItem('afterhours_plus_local') === '1';
+}
+
 export function getStoredFlex(): { flexAura: string; flexTitle: string } {
-  if (typeof window === 'undefined') {
-    return { flexAura: 'emerald', flexTitle: 'night-owl' };
-  }
+  if (typeof window === 'undefined') return { flexAura: 'emerald', flexTitle: 'night-owl' };
   return {
     flexAura: localStorage.getItem('afterhours_aura') || 'emerald',
     flexTitle: localStorage.getItem('afterhours_title') || 'night-owl',

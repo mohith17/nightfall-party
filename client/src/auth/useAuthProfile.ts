@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Session, User } from '@supabase/supabase-js';
-import { socket } from '../socket/socketClient';
+import { SERVER_URL, socket } from '../socket/socketClient';
 import { getPlayerToken } from '../socket/playerSession';
 import { getStoredFlex, saveStoredFlex } from '../config/flexCatalog';
 import { isSupabaseConfigured, supabase } from './supabaseClient';
@@ -13,6 +13,9 @@ export interface CloudProfile {
   flex_title: string;
   unlocked_auras: string[];
   unlocked_titles: string[];
+  is_plus?: boolean;
+  pack_credits?: number;
+  unlocked_packs?: string[];
   games_played: number;
   wins: number;
   win_streak: number;
@@ -51,7 +54,6 @@ export function useAuthProfile() {
         (activeUser.user_metadata?.full_name as string | undefined)?.split(' ')[0] || 'Night Owl';
       const avatarUrl = (activeUser.user_metadata?.avatar_url as string | undefined) ?? null;
 
-      // Ensure profile row exists without overwriting existing cloud stats
       await supabase.from('afterhours_profiles').upsert(
         {
           id: activeUser.id,
@@ -90,7 +92,6 @@ export function useAuthProfile() {
     }
   }, []);
 
-  // Sync verified Supabase session with Socket.IO so server saves match stats automatically
   const identifySocket = useCallback((accessToken: string | null) => {
     if (!socket.connected) return;
     socket.emit('auth:identify', { accessToken, playerToken: getPlayerToken() });
@@ -130,7 +131,6 @@ export function useAuthProfile() {
     };
   }, [identifySocket, loadCloudData]);
 
-  // Re-identify on Socket reconnect & auto-refresh when a match finishes
   useEffect(() => {
     const onConnect = () => identifySocket(session?.access_token ?? null);
     const onStatsUpdated = () => {
@@ -171,6 +171,27 @@ export function useAuthProfile() {
       .eq('id', user.id);
   };
 
+  const refreshProfile = useCallback(() => {
+    if (user) void loadCloudData(user);
+  }, [user, loadCloudData]);
+
+  const claimPack = async (packItemId: string): Promise<{ ok: boolean; message?: string; error?: string }> => {
+    if (!session?.access_token) {
+      return { ok: false, error: 'Sign in with Google first to spend Pack Pick Credits.' };
+    }
+    const res = await fetch(`${SERVER_URL}/api/payments/claim-pack`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({ packItemId }),
+    });
+    const data = (await res.json()) as { ok: boolean; message?: string; error?: string };
+    if (data.ok) refreshProfile();
+    return data;
+  };
+
   return {
     isSupabaseConfigured,
     user,
@@ -181,5 +202,7 @@ export function useAuthProfile() {
     signInWithGoogle,
     signOut,
     saveCloudFlex,
+    refreshProfile,
+    claimPack,
   };
 }

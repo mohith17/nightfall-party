@@ -1,6 +1,6 @@
 import { ReactNode, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Bell, Compass, Gamepad2, Layers, Palette, Sparkles, UserCheck, Users } from 'lucide-react';
+import { Bell, Compass, Gamepad2, Layers, Palette, Sparkles, UserCheck, Users, Zap } from 'lucide-react';
 import { ThemeId } from '@nightfall/shared';
 import {
   ACTIVE_COMBO,
@@ -12,6 +12,7 @@ import { THEME_LIST } from '../ui/theme/themeRegistry';
 import { BackdropHost } from '../ui/effects/BackdropHost';
 import { SafeBoundary } from '../ui/primitives/SafeBoundary';
 import { TalkToDevModal } from '../components/dev/TalkToDevModal';
+import { FuelDevModal } from '../components/store/FuelDevModal';
 
 interface PublicLayoutProps {
   theme: ThemeId;
@@ -30,6 +31,8 @@ export function PublicLayout({
 }: PublicLayoutProps) {
   const location = useLocation();
   const [devModalOpen, setDevModalOpen] = useState(false);
+  const [devInitialTab, setDevInitialTab] = useState<'SUMMON' | 'FEEDBACK'>('SUMMON');
+  const [fuelOpen, setFuelOpen] = useState(false);
   const [backdropPlugin, setBackdropPlugin] = useState<BackdropPluginId>(
     () => (localStorage.getItem('afterhours_public_bg') as BackdropPluginId) || ACTIVE_COMBO.publicBackdrop
   );
@@ -39,6 +42,12 @@ export function PublicLayout({
     const next = BACKDROP_OPTIONS[(idx + 1) % BACKDROP_OPTIONS.length].id;
     setBackdropPlugin(next);
     localStorage.setItem('afterhours_public_bg', next);
+  };
+
+  const openTalkToDev = (tab: 'SUMMON' | 'FEEDBACK') => {
+    setFuelOpen(false);
+    setDevInitialTab(tab);
+    setDevModalOpen(true);
   };
 
   const activeThemeMeta = THEME_LIST.find((t) => t.id === theme) ?? THEME_LIST[0];
@@ -55,7 +64,6 @@ export function PublicLayout({
     <div style={{ minHeight: '100dvh', position: 'relative' }}>
       <BackdropHost plugin={backdropPlugin} theme={theme} phaseName="LOBBY" inGame={false} />
 
-      {/* Sleek Single-Row Top Bar (Desktop & Mobile) */}
       <header className="ah-header-shell">
         <div className="bloomm-card ah-navbar">
           <Link
@@ -75,7 +83,6 @@ export function PublicLayout({
             <Sparkles size={16} /> AFTERHOURS
           </Link>
 
-          {/* Desktop Center Navigation Pills */}
           <nav className="ah-desktop-nav">
             {navItems.map((item) => {
               const active = item.matchPaths.includes(location.pathname);
@@ -100,8 +107,23 @@ export function PublicLayout({
             })}
           </nav>
 
-          {/* Right Utility Controls (Theme, Backdrop, Bell + Mobile Dev Button) */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            <button
+              type="button"
+              onClick={() => setFuelOpen(true)}
+              title="AfterHours Plus & Fuel the Dev (Coming Soon)"
+              className="bloomm-pill"
+              style={{
+                padding: '6px 10px',
+                fontSize: '0.74rem',
+                borderColor: '#f59e0b',
+                color: '#f59e0b',
+              }}
+            >
+              <Zap size={13} />
+              <span className="ah-theme-label">Plus</span>
+            </button>
+
             <button
               type="button"
               onClick={onCycleTheme}
@@ -150,11 +172,10 @@ export function PublicLayout({
               )}
             </button>
 
-            {/* Mobile-only compact Dev button in header (prevents bottom FAB overlapping cards!) */}
             {FEATURES.talkToDev && (
               <button
                 type="button"
-                onClick={() => setDevModalOpen(true)}
+                onClick={() => openTalkToDev('SUMMON')}
                 title="Talk to the Dev"
                 className="bloomm-pill ah-mobile-only"
                 style={{ padding: '6px 9px', borderColor: 'var(--accent)', fontSize: '0.8rem' }}
@@ -190,7 +211,6 @@ export function PublicLayout({
         </SafeBoundary>
       </main>
 
-      {/* Mobile Native-App Floating Bottom Tab Bar */}
       <nav
         className="ah-mobile-tabbar"
         style={{ gridTemplateColumns: `repeat(${navItems.length}, 1fr)` }}
@@ -199,12 +219,7 @@ export function PublicLayout({
         {navItems.map((item) => {
           const active = item.matchPaths.includes(location.pathname);
           return (
-            <Link
-              key={item.to}
-              to={item.to}
-              className="ah-mobile-tab"
-              data-active={active}
-            >
+            <Link key={item.to} to={item.to} className="ah-mobile-tab" data-active={active}>
               {item.icon}
               <span>{item.short}</span>
             </Link>
@@ -212,21 +227,29 @@ export function PublicLayout({
         })}
       </nav>
 
-      {/* Desktop Floating Talk to Dev Pill */}
       {FEATURES.talkToDev && (
         <>
           <button
             type="button"
-            onClick={() => setDevModalOpen(true)}
+            onClick={() => openTalkToDev('SUMMON')}
             className="bloomm-pill ah-dev-fab"
             title="Short a player or spotted a bug? Ping the lonely dev!"
           >
             🫠 Talk to Dev
           </button>
-
-          <TalkToDevModal open={devModalOpen} onClose={() => setDevModalOpen(false)} />
+          <TalkToDevModal
+            open={devModalOpen}
+            initialTab={devInitialTab}
+            onClose={() => setDevModalOpen(false)}
+          />
         </>
       )}
+
+      <FuelDevModal
+        open={fuelOpen}
+        onClose={() => setFuelOpen(false)}
+        onOpenTalkToDev={() => openTalkToDev('FEEDBACK')}
+      />
     </div>
   );
 }

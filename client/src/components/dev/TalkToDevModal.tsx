@@ -8,6 +8,7 @@ import { PillButton } from '../../ui/primitives/PillButton';
 interface TalkToDevModalProps {
   open: boolean;
   onClose: () => void;
+  initialTab?: 'SUMMON' | 'FEEDBACK';
   defaultName?: string;
   roomCode?: string;
   gameId?: string;
@@ -23,12 +24,13 @@ const SUMMON_PRESETS = [
 export function TalkToDevModal({
   open,
   onClose,
+  initialTab = 'SUMMON',
   defaultName = '',
   roomCode = '',
   gameId = '',
   phaseName = '',
 }: TalkToDevModalProps) {
-  const [tab, setTab] = useState<'SUMMON' | 'FEEDBACK'>('SUMMON');
+  const [tab, setTab] = useState<'SUMMON' | 'FEEDBACK'>(initialTab);
   const [senderName, setSenderName] = useState(defaultName);
   const [codeInput, setCodeInput] = useState(roomCode);
   const [note, setNote] = useState('');
@@ -40,10 +42,11 @@ export function TalkToDevModal({
 
   useEffect(() => {
     if (!open) return;
+    setTab(initialTab);
     setStatus(null);
     if (defaultName) setSenderName(defaultName);
     if (roomCode) setCodeInput(roomCode);
-  }, [open, defaultName, roomCode]);
+  }, [open, initialTab, defaultName, roomCode]);
 
   const sendSummon = (e: React.FormEvent) => {
     e.preventDefault();
@@ -100,7 +103,7 @@ export function TalkToDevModal({
   };
 
   return (
-    <ModalShell open={open} onClose={onClose} maxWidth={460} zIndex={94}>
+    <ModalShell open={open} onClose={onClose} maxWidth={460} zIndex={96}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 900, color: 'var(--accent)' }}>
           <Coffee size={17} /> TALK TO THE DEV
@@ -120,7 +123,7 @@ export function TalkToDevModal({
         }}
       >
         <strong>Plot twist:</strong> One lonely dev coded a 15-player party app because his friends kept
-        flaking on Mafia night. Short a player? <strong>Summon him live</strong>—or roast his bugs.
+        flaking on Mafia night. Short a player? <strong>Summon him live</strong>—or drop your wishes &amp; ideas!
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
@@ -142,7 +145,7 @@ export function TalkToDevModal({
           }}
           style={{ justifyContent: 'center', fontSize: '0.76rem' }}
         >
-          <Bug size={14} /> Bugs / Ideas (Gmail)
+          <Bug size={14} /> Wishes / Ideas (Gmail)
         </PillButton>
       </div>
 
@@ -198,8 +201,8 @@ export function TalkToDevModal({
           <div style={{ display: 'flex', gap: 6 }}>
             {(
               [
+                { id: 'IDEA', label: 'Wish / Idea', icon: <Lightbulb size={13} /> },
                 { id: 'BUG', label: 'Bug', icon: <Bug size={13} /> },
-                { id: 'IDEA', label: 'Idea', icon: <Lightbulb size={13} /> },
                 { id: 'ROAST', label: 'Roast', icon: <Flame size={13} /> },
               ] as const
             ).map((item) => (
@@ -234,7 +237,7 @@ export function TalkToDevModal({
           <textarea
             rows={3}
             maxLength={1000}
-            placeholder="Tell me what broke, what feature you want, or how to make AfterHours cooler..."
+            placeholder="Drop your wishes, hype, pack ideas, or a bug report straight to the dev..."
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             className="bloomm-card"

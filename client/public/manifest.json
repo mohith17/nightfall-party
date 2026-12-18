@@ -1,0 +1,40 @@
+{
+  "name": "AfterHours — Late-Night Voice & Party Hub",
+  "short_name": "AfterHours",
+  "description": "Your squad's late-night house for synced Lo-Fi voice lounges, 0ms Side Booths, 15-player Mafia & daily solo mysteries.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#16090e",
+  "theme_color": "#16090e",
+  "categories": ["games", "social", "entertainment"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Host Squad Room",
+      "short_name": "Group",
+      "url": "/group",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Solo Arcade & Focus Loft",
+      "short_name": "Solo",
+      "url": "/solo",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

@@ -118,4 +118,6 @@ export function applyDocumentTheme(themeId: ThemeId): void {
   }
   document.body.style.background = def.vars['--bg-canvas'];
   document.body.style.color = def.vars['--text-primary'];
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute('content', def.vars['--bg-canvas']);
 }
