@@ -28,6 +28,7 @@ import {
   DevFeedbackPayload,
   DevSummonPayload,
 } from '../contracts/dev.types.js';
+import { IcebreakerMood, LoungeStateSnapshot } from '../contracts/lounge.types.js';
 
 export interface PersonalizedGamePayload {
   room: RoomState;
@@ -37,6 +38,7 @@ export interface PersonalizedGamePayload {
   poll: RoomPoll | null;
   party: PartyStateSnapshot;
   chaos: ChaosStateSnapshot;
+  lounge: LoungeStateSnapshot;
 }
 
 export interface ClientToServerEvents {
@@ -108,6 +110,14 @@ export interface ClientToServerEvents {
   'party:toggleSus': (targetId: string) => void;
   'party:ghostVote': (omen: string) => void;
   'party:anonWhisper': (text: string) => void;
+  // Sprint 3B: Room-under-Room Side Booths, Synced Jukebox & Icebreakers
+  'lounge:createBooth': (name: string) => void;
+  'lounge:closeBooth': (boothId: string) => void;
+  'lounge:joinSpace': (spaceId: string) => void;
+  'lounge:setTrack': (payload: { urlOrId: string; title?: string }) => void;
+  'lounge:togglePlayback': (play: boolean) => void;
+  'lounge:clearTrack': () => void;
+  'lounge:drawIcebreaker': (mood: IcebreakerMood) => void;
 }
 
 export interface ServerToClientEvents {

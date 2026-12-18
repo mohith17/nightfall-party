@@ -1,14 +1,21 @@
-import { Bot, Clock, Crown, Globe, Lock, Play, Shield, UserCheck, Users, Zap } from 'lucide-react';
-import { ChaosMutatorId, RoomState } from '@nightfall/shared';
+import { useState } from 'react';
+import { Bot, Clock, Crown, Gamepad2, Globe, Lock, Play, Shield, Sofa, UserCheck, Users, Zap } from 'lucide-react';
+import { ChaosMutatorId, LoungeStateSnapshot, RoomState } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
+import { FEATURES } from '../../config/featureRegistry';
 import { GlassCard } from '../../ui/primitives/GlassCard';
 import { PillButton } from '../../ui/primitives/PillButton';
+import { SafeBoundary } from '../../ui/primitives/SafeBoundary';
 import { LobbyHeaderBar } from './LobbyHeaderBar';
 import { DeckConfigCard } from './DeckConfigCard';
 import { PlayerRosterGrid } from './PlayerRosterGrid';
+import { FloorSwitcherBar } from '../lounge/FloorSwitcherBar';
+import { SyncedJukeboxCard } from '../lounge/SyncedJukeboxCard';
+import { IcebreakerDeckCard } from '../lounge/IcebreakerDeckCard';
 
 interface LobbyViewProps {
   room: RoomState;
+  lounge: LoungeStateSnapshot;
   myId: string;
   mySpeaking: boolean;
   activeMutator: ChaosMutatorId;
@@ -26,12 +33,18 @@ const CHAOS_LABELS: Record<ChaosMutatorId, string> = {
 
 export function LobbyView({
   room,
+  lounge,
   myId,
   mySpeaking,
   activeMutator,
   onOpenChaosModal,
   onExitRoom,
 }: LobbyViewProps) {
+  // Default to Chill Lounge when opened via "Go to Lounge", otherwise Game Setup
+  const [activeTab, setActiveTab] = useState<'LOUNGE' | 'GAME'>(() =>
+    FEATURES.chillLounge && room.startedInLounge ? 'LOUNGE' : 'GAME'
+  );
+
   const me = room.players.find((p) => p.id === myId);
   const amIHost = Boolean(me?.isHost);
   const amIAdmin = Boolean(me?.isAdmin);
@@ -87,94 +100,140 @@ export function LobbyView({
         </GlassCard>
       )}
 
-      <GlassCard
-        style={{
-          padding: '16px 20px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 12,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      {/* Room-under-Room Side Booths & Floor Switcher */}
+      {FEATURES.sideBooths && (
+        <SafeBoundary name="FloorSwitcherBar" fallback={null}>
+          <FloorSwitcherBar
+            players={room.players}
+            myId={myId}
+            amIHostOrAdmin={amIHost || amIAdmin}
+            lounge={lounge}
+          />
+        </SafeBoundary>
+      )}
+
+      {/* Chill Lounge vs Game Setup Mode Switch */}
+      {FEATURES.chillLounge && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
           <PillButton
-            active={room.conductorMode === 'SYSTEM'}
-            disabled={!amIHost}
-            onClick={() => socket.emit('room:updateSettings', { conductorMode: 'SYSTEM' })}
+            active={activeTab === 'LOUNGE'}
+            onClick={() => setActiveTab('LOUNGE')}
+            style={{ justifyContent: 'center', padding: '10px 14px', fontSize: '0.82rem' }}
           >
-            <Bot size={15} /> System Auto
+            <Sofa size={15} /> Chill Lounge (Music & Cards)
           </PillButton>
-
           <PillButton
-            active={room.conductorMode === 'HUMAN'}
-            disabled={!amIHost}
-            onClick={() => socket.emit('room:updateSettings', { conductorMode: 'HUMAN' })}
+            active={activeTab === 'GAME'}
+            onClick={() => setActiveTab('GAME')}
+            style={{ justifyContent: 'center', padding: '10px 14px', fontSize: '0.82rem' }}
           >
-            <UserCheck size={15} /> Human Host
+            <Gamepad2 size={15} /> Game Setup ({room.gameId.toUpperCase()})
           </PillButton>
-
-          {room.conductorMode === 'HUMAN' && (
-            <PillButton
-              onClick={() => socket.emit('room:claimConductor')}
-              style={{ fontWeight: 800, borderColor: 'var(--accent)', color: 'var(--accent)' }}
-            >
-              <Crown size={15} /> {me?.isConductor ? 'Conductor' : 'Claim Crown'}
-            </PillButton>
-          )}
         </div>
+      )}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginLeft: 'auto', flexWrap: 'wrap' }}>
-          {/* Admin Override: Verified "mohh" can claim Host role if needed */}
-          {amIAdmin && !amIHost && (
-            <PillButton
-              onClick={() => socket.emit('admin:claimHost')}
-              style={{ fontSize: '0.76rem', borderColor: '#f59e0b', color: '#f59e0b', fontWeight: 800 }}
-            >
-              <Shield size={14} /> Claim Host
-            </PillButton>
-          )}
+      {/* Keep Jukebox mounted across both tabs (collapses to mini-bar on Game Setup so music keeps playing!) */}
+      {FEATURES.chillLounge && (activeTab === 'LOUNGE' || Boolean(lounge.jukebox.videoId)) && (
+        <SafeBoundary name="SyncedJukeboxCard" fallback={null}>
+          <SyncedJukeboxCard jukebox={lounge.jukebox} compact={activeTab === 'GAME'} />
+        </SafeBoundary>
+      )}
 
-          {amIHost && (
-            <PillButton
-              active={room.isPublic}
-              onClick={() => socket.emit('room:setPublic', !room.isPublic)}
-              title="Toggle whether this room appears on the /hub Live Lounges directory"
-              style={{ fontSize: '0.76rem' }}
-            >
-              {room.isPublic ? <Globe size={14} color="var(--accent)" /> : <Lock size={14} />}
-              {room.isPublic ? 'Public Hub' : 'Private'}
-            </PillButton>
-          )}
+      {FEATURES.chillLounge && activeTab === 'LOUNGE' ? (
+        <SafeBoundary name="IcebreakerDeckCard" fallback={null}>
+          <IcebreakerDeckCard card={lounge.icebreaker} />
+        </SafeBoundary>
+      ) : (
+        <>
+          <GlassCard
+            style={{
+              padding: '16px 20px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 12,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <PillButton
+                active={room.conductorMode === 'SYSTEM'}
+                disabled={!amIHost}
+                onClick={() => socket.emit('room:updateSettings', { conductorMode: 'SYSTEM' })}
+              >
+                <Bot size={15} /> System Auto
+              </PillButton>
 
-          {isMafia && (
-            <PillButton
-              active={activeMutator !== 'NONE'}
-              onClick={onOpenChaosModal}
-              style={{ color: activeMutator !== 'NONE' ? 'var(--accent)' : 'var(--text-primary)' }}
-            >
-              <Zap size={15} /> {CHAOS_LABELS[activeMutator]}
-            </PillButton>
-          )}
+              <PillButton
+                active={room.conductorMode === 'HUMAN'}
+                disabled={!amIHost}
+                onClick={() => socket.emit('room:updateSettings', { conductorMode: 'HUMAN' })}
+              >
+                <UserCheck size={15} /> Human Host
+              </PillButton>
 
-          {amIHost ? (
-            <PillButton
-              variant="primary"
-              disabled={!canStart}
-              onClick={() => socket.emit('game:start')}
-              style={{ opacity: canStart ? 1 : 0.5 }}
-            >
-              <Play size={15} /> {startLabel}
-            </PillButton>
-          ) : (
-            <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-muted)' }}>
-              {canStart ? 'Waiting for host...' : 'Waiting for players to return...'}
-            </span>
-          )}
-        </div>
-      </GlassCard>
+              {room.conductorMode === 'HUMAN' && (
+                <PillButton
+                  onClick={() => socket.emit('room:claimConductor')}
+                  style={{ fontWeight: 800, borderColor: 'var(--accent)', color: 'var(--accent)' }}
+                >
+                  <Crown size={15} /> {me?.isConductor ? 'Conductor' : 'Claim Crown'}
+                </PillButton>
+              )}
+            </div>
 
-      <DeckConfigCard room={room} amIHost={amIHost} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginLeft: 'auto', flexWrap: 'wrap' }}>
+              {amIAdmin && !amIHost && (
+                <PillButton
+                  onClick={() => socket.emit('admin:claimHost')}
+                  style={{ fontSize: '0.76rem', borderColor: '#f59e0b', color: '#f59e0b', fontWeight: 800 }}
+                >
+                  <Shield size={14} /> Claim Host
+                </PillButton>
+              )}
+
+              {amIHost && (
+                <PillButton
+                  active={room.isPublic}
+                  onClick={() => socket.emit('room:setPublic', !room.isPublic)}
+                  title="Toggle whether this room appears on the /hub Live Lounges directory"
+                  style={{ fontSize: '0.76rem' }}
+                >
+                  {room.isPublic ? <Globe size={14} color="var(--accent)" /> : <Lock size={14} />}
+                  {room.isPublic ? 'Public Hub' : 'Private'}
+                </PillButton>
+              )}
+
+              {isMafia && (
+                <PillButton
+                  active={activeMutator !== 'NONE'}
+                  onClick={onOpenChaosModal}
+                  style={{ color: activeMutator !== 'NONE' ? 'var(--accent)' : 'var(--text-primary)' }}
+                >
+                  <Zap size={15} /> {CHAOS_LABELS[activeMutator]}
+                </PillButton>
+              )}
+
+              {amIHost ? (
+                <PillButton
+                  variant="primary"
+                  disabled={!canStart}
+                  onClick={() => socket.emit('game:start')}
+                  style={{ opacity: canStart ? 1 : 0.5 }}
+                >
+                  <Play size={15} /> {startLabel}
+                </PillButton>
+              ) : (
+                <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+                  {canStart ? 'Waiting for host...' : 'Waiting for players to return...'}
+                </span>
+              )}
+            </div>
+          </GlassCard>
+
+          <DeckConfigCard room={room} amIHost={amIHost} />
+        </>
+      )}
 
       <PlayerRosterGrid
         players={room.players}

@@ -39,7 +39,7 @@ const roomRegistry = new RoomRegistry(gameRegistry, io, (roomCode, matrix) => {
 
 const socketToIdentity = new Map<string, { code: string; playerId: string }>();
 const verifiedAdminTokens = new Set<string>();
-const onlineAdminSockets = new Map<string, string>(); // socket.id -> admin playerToken
+const onlineAdminSockets = new Map<string, string>();
 
 fastify.get('/', async () => ({
   ok: true,
@@ -131,13 +131,11 @@ io.on('connection', (socket) => {
     ack({ ok });
   });
 
-  // Verified Admin can claim Host inside their current room anytime
   socket.on('admin:claimHost', () => {
     if (!onlineAdminSockets.has(socket.id)) return;
     void getRoom()?.claimAdminHost(myPlayerId());
   });
 
-  // Verified Admin can reply ONLY to a room that summoned them first
   socket.on('admin:replySummon', async ({ roomCode, text }, ack) => {
     if (!onlineAdminSockets.has(socket.id)) {
       return ack({ ok: false, message: 'Admin verification required.' });
@@ -224,6 +222,15 @@ io.on('connection', (socket) => {
   socket.on('game:resetToLobby', () => void getRoom()?.stopToLobby(myPlayerId()));
   socket.on('game:action', (a) => void getRoom()?.handleGameAction(myPlayerId(), a));
   socket.on('conductor:advancePhase', () => void getRoom()?.advancePhase(myPlayerId()));
+
+  // Sprint 3B: Room-under-Room Side Booths, Synced Jukebox & Icebreakers
+  socket.on('lounge:createBooth', (name) => void getRoom()?.createBooth(myPlayerId(), name));
+  socket.on('lounge:closeBooth', (boothId) => void getRoom()?.closeBooth(myPlayerId(), boothId));
+  socket.on('lounge:joinSpace', (spaceId) => void getRoom()?.joinLoungeSpace(myPlayerId(), spaceId));
+  socket.on('lounge:setTrack', ({ urlOrId, title }) => void getRoom()?.setJukeboxTrack(myPlayerId(), urlOrId, title));
+  socket.on('lounge:togglePlayback', (play) => void getRoom()?.toggleJukeboxPlayback(play));
+  socket.on('lounge:clearTrack', () => void getRoom()?.clearJukeboxTrack());
+  socket.on('lounge:drawIcebreaker', (mood) => void getRoom()?.drawIcebreaker(myPlayerId(), mood));
 
   socket.on('chat:send', (payload) => {
     const text = typeof payload === 'string' ? payload : payload.text;

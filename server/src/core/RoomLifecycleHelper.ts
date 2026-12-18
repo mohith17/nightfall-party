@@ -5,6 +5,7 @@ import {
   ClientToServerEvents,
   GamePhaseSnapshot,
   IGameEngine,
+  LoungeStateSnapshot,
   PartyStateSnapshot,
   Player,
   RoomState,
@@ -68,7 +69,7 @@ export function reclaimReservedAdminName(
   const takenNames = new Set(players.map((p) => p.name.trim().toLowerCase()));
   let hashedName = '';
   do {
-    const hash = randomBytes(2).toString('hex'); // 4-char random hex hash, e.g. "7f2a"
+    const hash = randomBytes(2).toString('hex');
     hashedName = `mohh_${hash}`;
   } while (takenNames.has(hashedName));
 
@@ -76,7 +77,6 @@ export function reclaimReservedAdminName(
   return { imposterId: imposter.id, renamedTo: hashedName };
 }
 
-// Keeps the host shield synced ONLY when the room host is verified admin "mohh"
 export function syncHostShieldToEngine(
   players: Player[],
   engine: IGameEngine,
@@ -123,6 +123,7 @@ export function emitPersonalizedRoomSync(params: {
   chatAndPolls: RoomChatAndPollManager;
   partySnapshot: PartyStateSnapshot;
   chaosSnapshot: ChaosStateSnapshot;
+  loungeSnapshot: LoungeStateSnapshot;
 }): void {
   const {
     io,
@@ -135,6 +136,7 @@ export function emitPersonalizedRoomSync(params: {
     chatAndPolls,
     partySnapshot,
     chaosSnapshot,
+    loungeSnapshot,
   } = params;
 
   for (const player of state.players) {
@@ -151,6 +153,7 @@ export function emitPersonalizedRoomSync(params: {
       poll: chatAndPolls.activePoll,
       party: partySnapshot,
       chaos: chaosSnapshot,
+      lounge: loungeSnapshot,
     });
     if (shouldSyncVoice) io.to(player.id).emit('voice:matrixUpdated');
   }

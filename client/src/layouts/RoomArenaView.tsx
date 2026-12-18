@@ -83,6 +83,15 @@ export function RoomArenaView({
   const unreadChatCount = chatOpen ? 0 : Math.max(0, chatCount - lastSeenChatCount);
   const isNightPhase = Boolean(!showLobbyView && phaseName.startsWith('NIGHT_'));
 
+  const loungeState = activePayload.lounge ?? {
+    booths: [],
+    playerSpaces: {},
+    jukebox: { videoId: null, title: '', isPlaying: false, startedAt: 0, pausedAtSec: 0, addedBy: '' },
+    icebreaker: null,
+  };
+  const mySpaceId = showLobbyView ? (loungeState.playerSpaces[myId] ?? 'MAIN') : 'MAIN';
+  const myBooth = loungeState.booths.find((b) => b.id === mySpaceId);
+
   const myPermissions = activePayload.phase?.voiceMatrix[myId];
   const isDeafenedByPhase = Boolean(
     isInWaitingLounge ||
@@ -92,10 +101,17 @@ export function RoomArenaView({
         myPermissions.canSpeakTo.length === 0)
   );
 
+  // In Lobby/Lounge, isolate audio instantaneously to players in my current floor/booth!
   const allowedSpeakerIds =
     !showLobbyView && activePayload.room.status === 'IN_GAME' && myPermissions
       ? myPermissions.canHearFrom
-      : activePayload.room.players.map((p) => p.id);
+      : activePayload.room.players
+          .filter((p) => (loungeState.playerSpaces[p.id] ?? 'MAIN') === mySpaceId)
+          .map((p) => p.id);
+
+  const visibleCamPlayers = showLobbyView
+    ? activePayload.room.players.filter((p) => (loungeState.playerSpaces[p.id] ?? 'MAIN') === mySpaceId)
+    : activePayload.room.players;
 
   const voice = useVoiceRoom(
     true,
@@ -171,7 +187,7 @@ export function RoomArenaView({
 
       <div style={{ position: 'relative', zIndex: 2, paddingBottom: 'calc(146px + env(safe-area-inset-bottom))' }}>
         <FaceOffCamStrip
-          players={activePayload.room.players}
+          players={visibleCamPlayers}
           myId={myId}
           videoTrackMap={voice.videoTrackMap}
           speakingIds={voice.speakingIds}
@@ -227,6 +243,7 @@ export function RoomArenaView({
         ) : (
           <LobbyView
             room={activePayload.room}
+            lounge={loungeState}
             myId={myId}
             mySpeaking={voice.isSpeaking}
             activeMutator={chaosState.activeMutator}
@@ -276,9 +293,11 @@ export function RoomArenaView({
             isInWaitingLounge
               ? 'WAITING LOUNGE'
               : showLobbyView
-                ? activePayload.room.startedInLounge
-                  ? 'AFTERHOURS LOUNGE'
-                  : 'LOBBY VOICE'
+                ? myBooth
+                  ? `BOOTH: ${myBooth.name.toUpperCase()}`
+                  : activePayload.room.startedInLounge
+                    ? 'AFTERHOURS LOUNGE'
+                    : 'MAIN LOUNGE'
                 : activePayload.phase
                   ? activePayload.phase.phaseName.replaceAll('_', ' ')
                   : 'LOBBY VOICE'

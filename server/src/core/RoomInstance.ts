@@ -4,6 +4,7 @@ import {
   ChatChannel,
   ClientToServerEvents,
   ConductorMode,
+  IcebreakerMood,
   IGameEngine,
   MafiaSettings,
   Player,
@@ -18,6 +19,7 @@ import { AsyncRoomQueue } from './AsyncRoomQueue.js';
 import { computeRoomVoiceMatrix } from './RoomVoiceMatrix.js';
 import { RoomChatAndPollManager } from './RoomChatAndPollManager.js';
 import { RoomPartyManager } from './RoomPartyManager.js';
+import { RoomLoungeManager } from './RoomLoungeManager.js';
 import {
   createInitialRoomState,
   CreateRoomOptions,
@@ -38,6 +40,7 @@ export class RoomInstance {
   private lastPhaseName = '';
   private readonly chatAndPolls = new RoomChatAndPollManager();
   private readonly party = new RoomPartyManager();
+  private readonly lounge = new RoomLoungeManager();
 
   constructor(
     code: string,
@@ -53,13 +56,21 @@ export class RoomInstance {
   ) {
     this.engine = initialEngine;
     this.state = createInitialRoomState(code, host, initialEngine, options);
+    this.lounge.ensurePlayerInMain(host.id);
   }
 
   getVoiceMatrix(): Record<string, VoicePermissions> {
     const phaseName = this.gameState ? this.engine.getPhaseSnapshot(this.gameState).phaseName : 'LOBBY';
     const aliveIds = getAlivePlayerIds(this.state.players, this.engine, this.gameState);
     const spotlightId = this.party.getSpotlightPlayerId(this.state.status === 'IN_GAME', phaseName, aliveIds);
-    return computeRoomVoiceMatrix(this.state.status, this.state.players, this.engine, this.gameState, spotlightId);
+    return computeRoomVoiceMatrix(
+      this.state.status,
+      this.state.players,
+      this.engine,
+      this.gameState,
+      spotlightId,
+      this.lounge.getPlayerSpacesMap()
+    );
   }
 
   async switchGame(requesterId: string, nextGameId: string): Promise<void> {
@@ -165,6 +176,7 @@ export class RoomInstance {
         readyInLobby: true,
         voiceHealth: 'CONNECTING',
       });
+      this.lounge.ensurePlayerInMain(player.id);
       this.broadcastSync(true);
     });
   }
@@ -210,6 +222,7 @@ export class RoomInstance {
       if (idx === -1) return this.state.players.length === 0;
       const [removed] = this.state.players.splice(idx, 1);
       this.party.removePlayer(playerId);
+      this.lounge.removePlayer(playerId);
 
       if (this.state.players.length === 0) {
         if (this.phaseTimer) clearTimeout(this.phaseTimer);
@@ -264,6 +277,7 @@ export class RoomInstance {
     if (!this.state.players.some((p) => p.id === targetId)) return;
     this.state.players = this.state.players.filter((p) => p.id !== targetId);
     this.party.removePlayer(targetId);
+    this.lounge.removePlayer(targetId);
     if (this.state.players.length > 0 && !this.state.players.some((p) => p.isHost)) {
       this.state.players[0].isHost = true;
       syncHostShieldToEngine(this.state.players, this.engine, this.gameState);
@@ -375,6 +389,64 @@ export class RoomInstance {
   //     this.broadcastSync(false);
   //   });
   // }
+  async createBooth(playerId: string, name: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.state.status !== 'LOBBY') return;
+      const creator = this.state.players.find((p) => p.id === playerId);
+      if (!creator) return;
+      const res = this.lounge.createBooth(creator, name);
+      if (!res.ok) return void this.io.to(playerId).emit('room:error', res.error ?? 'Could not create booth');
+      this.broadcastSync(true);
+    });
+  }
+
+  async closeBooth(playerId: string, boothId: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      const requester = this.state.players.find((p) => p.id === playerId);
+      if (requester && this.lounge.closeBooth(requester, boothId)) this.broadcastSync(true);
+    });
+  }
+
+  async joinLoungeSpace(playerId: string, spaceId: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.state.status !== 'LOBBY') return;
+      if (this.lounge.joinSpace(playerId, spaceId)) this.broadcastSync(true);
+    });
+  }
+
+  async setJukeboxTrack(playerId: string, urlOrId: string, title?: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.state.status !== 'LOBBY') return;
+      const sender = this.state.players.find((p) => p.id === playerId);
+      if (!sender) return;
+      const res = this.lounge.setTrack(sender, urlOrId, title);
+      if (!res.ok) return void this.io.to(playerId).emit('room:error', res.error ?? 'Invalid YouTube link');
+      this.broadcastSync(false);
+    });
+  }
+
+  async toggleJukeboxPlayback(play: boolean): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.state.status !== 'LOBBY') return;
+      if (this.lounge.togglePlayback(play)) this.broadcastSync(false);
+    });
+  }
+
+  async clearJukeboxTrack(): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.lounge.clearTrack()) this.broadcastSync(false);
+    });
+  }
+
+  async drawIcebreaker(playerId: string, mood: IcebreakerMood): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.state.status !== 'LOBBY') return;
+      const sender = this.state.players.find((p) => p.id === playerId);
+      if (!sender) return;
+      this.lounge.drawIcebreaker(sender, mood);
+      this.broadcastSync(false);
+    });
+  }
 
   async claimAdminHost(requesterId: string): Promise<void> {
     return this.queue.enqueue(async () => {
@@ -552,6 +624,7 @@ export class RoomInstance {
 
       this.lastPhaseName = '';
       this.party.resetForNewMatch();
+      this.lounge.resetForGameStart(this.state.players);
       this.gameState = await this.engine.initGame(activeIds, conductorId, this.state.mafiaSettings);
       (this.engine as { syncPlayerNames?: (s: unknown, names: Record<string, string>) => void }).syncPlayerNames?.(
         this.gameState,
@@ -646,6 +719,7 @@ export class RoomInstance {
       chatAndPolls: this.chatAndPolls,
       partySnapshot: this.party.buildPartySnapshot(),
       chaosSnapshot: this.party.buildChaosSnapshot(spotlightId),
+      loungeSnapshot: this.lounge.buildSnapshot(this.state.players),
     });
   }
 }

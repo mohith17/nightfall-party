@@ -5,7 +5,8 @@ export function computeRoomVoiceMatrix(
   players: Player[],
   engine: IGameEngine,
   gameState: unknown,
-  spotlightPlayerId: string | null
+  spotlightPlayerId: string | null,
+  playerSpaces: Record<string, string> = {}
 ): Record<string, VoicePermissions> {
   if (status === 'IN_GAME' && gameState) {
     const snap = engine.getPhaseSnapshot(gameState);
@@ -46,7 +47,6 @@ export function computeRoomVoiceMatrix(
     // Link 2+ Mafia or 2+ Detectives on their active night turn
     const roleByPhase: Record<string, string> = {
       NIGHT_MAFIA: 'MAFIA',
-      NIGHT_DOCTOR: 'DOCTOR',
       NIGHT_DETECTIVE: 'DETECTIVE',
     };
     const activeRole = roleByPhase[snap.phaseName];
@@ -83,13 +83,19 @@ export function computeRoomVoiceMatrix(
     return matrix;
   }
 
-  const allIds = players.map((p) => p.id);
+  // LOBBY / CHILL LOUNGE: Group voice strictly by Sub-Room Space ('MAIN' vs Side Booths)
   const matrix: Record<string, VoicePermissions> = {};
-  for (const id of allIds) {
-    const others = allIds.filter((other) => other !== id);
-    matrix[id] = {
-      canSpeakTo: allIds,
-      canHearFrom: others,
+  for (const p of players) {
+    const mySpace = playerSpaces[p.id] ?? 'MAIN';
+    const membersInMySpace = players
+      .filter((other) => (playerSpaces[other.id] ?? 'MAIN') === mySpace)
+      .map((other) => other.id);
+    const othersInMySpace = membersInMySpace.filter((id) => id !== p.id);
+
+    matrix[p.id] = {
+      // Keep p.id inside canSpeakTo so LiveKit keeps mic publish active even while alone in a booth
+      canSpeakTo: membersInMySpace,
+      canHearFrom: othersInMySpace,
       isGhostChannel: false,
     };
   }

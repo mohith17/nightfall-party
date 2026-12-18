@@ -5,30 +5,32 @@ export type BackdropPluginId = 'nebula-mesh' | 'living-scenery' | 'pure-gradient
 export type LandingSkinId = 'classic-hub' | 'custom-v2';
 
 export interface FeatureFlags {
-  soloPage: boolean;        // Off for initial main deploy; flip true when Solo games are ready
+  soloPage: boolean;        // Off until Solo games are ready
   liveHub: boolean;         // /hub Public Lounges directory
   flexCloset: boolean;      // /profile Cosmetics & Auras preview
-  talkToDev: boolean;       // Lonely Dev WhatsApp summon & Gmail feedback modal
+  talkToDev: boolean;       // Lonely Dev summon & Gmail feedback modal
+  chillLounge: boolean;     // Sprint 3B: Synced YouTube Jukebox + Icebreaker Deck
+  sideBooths: boolean;      // Sprint 3B: 0ms Room-under-Room voice booths
   cursorSpotlight: boolean; // Desktop radial cursor glow
   riftTransition: boolean;  // Matrix rain transition between screens
 }
 
-// Emergency Safe Mode: append ?safe=1 to the URL to disable heavy animations on low-end devices
 export function isSafeModeUrl(): boolean {
   if (typeof window === 'undefined') return false;
   return new URLSearchParams(window.location.search).get('safe') === '1';
 }
 
 export const FEATURES: FeatureFlags = {
-  soloPage: false, // Paused until main is deployed & core features are finished
+  soloPage: false,
   liveHub: true,
   flexCloset: true,
   talkToDev: true,
+  chillLounge: true,
+  sideBooths: true,
   cursorSpotlight: !isSafeModeUrl(),
   riftTransition: !isSafeModeUrl(),
 };
 
-// Default plug-and-play visual combo (can be swapped live or reverted automatically on error)
 export const ACTIVE_COMBO = {
   publicBackdrop: (isSafeModeUrl() ? 'pure-gradient' : 'nebula-mesh') as BackdropPluginId,
   roomBackdrop: (isSafeModeUrl() ? 'pure-gradient' : 'living-scenery') as BackdropPluginId,
