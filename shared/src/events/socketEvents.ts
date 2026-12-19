@@ -29,6 +29,7 @@ import {
   DevSummonPayload,
 } from '../contracts/dev.types.js';
 import { IcebreakerMood, LoungeStateSnapshot } from '../contracts/lounge.types.js';
+import { DuoGameId, DuoSpaceSnapshot } from '../contracts/duo.types.js';
 
 export interface PersonalizedGamePayload {
   room: RoomState;
@@ -39,6 +40,7 @@ export interface PersonalizedGamePayload {
   party: PartyStateSnapshot;
   chaos: ChaosStateSnapshot;
   lounge: LoungeStateSnapshot;
+  duo?: DuoSpaceSnapshot;
 }
 
 export interface ClientToServerEvents {
@@ -130,6 +132,14 @@ export interface ClientToServerEvents {
   'lounge:togglePlayback': (play: boolean) => void;
   'lounge:clearTrack': () => void;
   'lounge:drawIcebreaker': (mood: IcebreakerMood) => void;
+  // Sprint 6A: Space-Scoped 2-Player Duels & Challenges
+  'duo:challenge': (payload: { targetId: string; gameId: DuoGameId; privateBooth?: boolean }) => void;
+  'duo:respondChallenge': (payload: { challengeId: string; accept: boolean }) => void;
+  'duo:cancelChallenge': (challengeId: string) => void;
+  'duo:action': (action: unknown) => void;
+  'duo:rematch': () => void;
+  'duo:challengeWinner': () => void;
+  'duo:leaveMatch': () => void;
 }
 
 export interface ServerToClientEvents {

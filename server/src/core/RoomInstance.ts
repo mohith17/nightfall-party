@@ -4,6 +4,7 @@ import {
   ChatChannel,
   ClientToServerEvents,
   ConductorMode,
+  DuoGameId,
   IcebreakerMood,
   IGameEngine,
   MafiaSettings,
@@ -21,6 +22,8 @@ import { computeRoomVoiceMatrix } from './RoomVoiceMatrix.js';
 import { RoomChatAndPollManager } from './RoomChatAndPollManager.js';
 import { RoomPartyManager } from './RoomPartyManager.js';
 import { RoomLoungeManager } from './RoomLoungeManager.js';
+import { RoomDuoManager } from './RoomDuoManager.js';
+import { DuoRegistry } from '../duo/DuoRegistry.js';
 import {
   createInitialRoomState,
   CreateRoomOptions,
@@ -42,6 +45,9 @@ export class RoomInstance {
   private readonly chatAndPolls = new RoomChatAndPollManager();
   private readonly party = new RoomPartyManager();
   private readonly lounge = new RoomLoungeManager();
+  private readonly duo = new RoomDuoManager(new DuoRegistry(), () => {
+    void this.queue.enqueue(async () => this.broadcastSync(false));
+  });
 
   constructor(
     code: string,
@@ -231,6 +237,7 @@ export class RoomInstance {
       const [removed] = this.state.players.splice(idx, 1);
       this.party.removePlayer(playerId);
       this.lounge.removePlayer(playerId);
+      this.duo.handlePlayerRemoved(playerId);
 
       if (this.state.players.length === 0) {
         if (this.phaseTimer) clearTimeout(this.phaseTimer);
@@ -286,6 +293,7 @@ export class RoomInstance {
     this.state.players = this.state.players.filter((p) => p.id !== targetId);
     this.party.removePlayer(targetId);
     this.lounge.removePlayer(targetId);
+    this.duo.handlePlayerRemoved(targetId);
     if (this.state.players.length > 0 && !this.state.players.some((p) => p.isHost)) {
       this.state.players[0].isHost = true;
       syncHostShieldToEngine(this.state.players, this.engine, this.gameState);
@@ -418,7 +426,10 @@ export class RoomInstance {
   async joinLoungeSpace(playerId: string, spaceId: string): Promise<void> {
     return this.queue.enqueue(async () => {
       if (this.state.status !== 'LOBBY') return;
-      if (this.lounge.joinSpace(playerId, spaceId)) this.broadcastSync(true);
+      if (this.lounge.joinSpace(playerId, spaceId)) {
+      this.duo.handlePlayerSpaceChange(playerId, spaceId);
+      this.broadcastSync(true);
+    }
     });
   }
 
@@ -453,6 +464,82 @@ export class RoomInstance {
       if (!sender) return;
       this.lounge.drawIcebreaker(sender, mood);
       this.broadcastSync(false);
+    });
+  }
+
+  async challengeDuo(
+    requesterId: string,
+    targetId: string,
+    gameId: DuoGameId,
+    privateBooth = false
+  ): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.state.status !== 'LOBBY') return;
+      const from = this.state.players.find((p) => p.id === requesterId);
+      const to = this.state.players.find((p) => p.id === targetId && p.isConnected);
+      if (!from || !to) return;
+      const res = this.duo.createChallenge(from, to, gameId, privateBooth);
+      if (!res.ok) return void this.io.to(requesterId).emit('room:error', res.error ?? 'Could not send challenge');
+      this.broadcastSync(false);
+    });
+  }
+
+  async respondDuoChallenge(responderId: string, challengeId: string, accept: boolean): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.state.status !== 'LOBBY') return;
+      const spaces = this.lounge.getPlayerSpacesMap();
+      const res = this.duo.respondChallenge(
+        responderId,
+        challengeId,
+        accept,
+        this.state.players,
+        (pid) => spaces[pid] ?? 'MAIN',
+        (p1, p2, label) => {
+          const b = this.lounge.createPrivateDuoBooth(p1, p2, label);
+          return b.ok && b.booth ? { ok: true, spaceId: b.booth.id } : { ok: false, error: b.error };
+        }
+      );
+      if (!res.ok && res.error) {
+        this.io.to(responderId).emit('room:error', res.error);
+      }
+      this.broadcastSync(Boolean(res.voiceChanged));
+    });
+  }
+
+  async cancelDuoChallenge(requesterId: string, challengeId: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.duo.cancelChallenge(requesterId, challengeId)) this.broadcastSync(false);
+    });
+  }
+
+  async handleDuoAction(playerId: string, action: unknown): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.state.status !== 'LOBBY') return;
+      if (this.duo.handleAction(playerId, action)) this.broadcastSync(false);
+    });
+  }
+
+  async rematchDuo(playerId: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.duo.rematch(playerId)) this.broadcastSync(false);
+    });
+  }
+
+  async challengeDuoWinner(spectatorId: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.state.status !== 'LOBBY') return;
+      const spectator = this.state.players.find((p) => p.id === spectatorId);
+      if (!spectator) return;
+      const mySpace = this.lounge.getPlayerSpacesMap()[spectatorId] ?? 'MAIN';
+      const res = this.duo.challengeWinner(spectator, mySpace);
+      if (!res.ok) return void this.io.to(spectatorId).emit('room:error', res.error ?? 'Could not challenge winner');
+      this.broadcastSync(false);
+    });
+  }
+
+  async leaveDuoMatch(playerId: string): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.duo.leaveMatch(playerId)) this.broadcastSync(false);
     });
   }
 
@@ -643,6 +730,7 @@ export class RoomInstance {
       this.lastPhaseName = '';
       this.party.resetForNewMatch();
       this.lounge.resetForGameStart(this.state.players);
+      this.duo.clearAll();
       this.gameState = await this.engine.initGame(activeIds, conductorId, this.state.mafiaSettings);
       (this.engine as { syncPlayerNames?: (s: unknown, names: Record<string, string>) => void }).syncPlayerNames?.(
         this.gameState,
@@ -747,6 +835,10 @@ export class RoomInstance {
       partySnapshot: this.party.buildPartySnapshot(),
       chaosSnapshot: this.party.buildChaosSnapshot(spotlightId),
       loungeSnapshot: this.lounge.buildSnapshot(this.state.players),
+      getDuoSnapshotFor: (pid) => {
+        const snap = this.lounge.buildSnapshot(this.state.players);
+        return this.duo.buildSnapshotForPlayer(pid, snap.playerSpaces[pid] ?? 'MAIN', snap.booths);
+      },
     });
   }
 }

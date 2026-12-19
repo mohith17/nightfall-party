@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Globe, Lock, Sofa, Sparkles, Users, Wifi, WifiOff } from 'lucide-react';
-import { ServerStatsPayload } from '@nightfall/shared';
+import { DuoGameId, ServerStatsPayload } from '@nightfall/shared';
 import { SERVER_URL, socket } from '../socket/socketClient';
 import { getPlayerToken, getSavedRoom, saveActiveRoom } from '../socket/playerSession';
 import { getStoredFlex } from '../config/flexCatalog';
+import { getDuoMeta } from '../config/duoCatalog';
 import { GlassCard } from '../ui/primitives/GlassCard';
 import { PillButton } from '../ui/primitives/PillButton';
 import { GAME_MODES, GameModeSelector } from '../components/home/GameModeSelector';
 import { GameRulesModal } from '../components/home/GameRulesModal';
 import { ServerStatsModal } from '../components/home/ServerStatsModal';
 import { AdminVerifyModal } from '../components/auth/AdminVerifyModal';
+
 
 function getInviteCodeFromUrl(): string {
   if (typeof window === 'undefined') return '';
@@ -32,6 +34,7 @@ export function HomePage() {
   });
   const [code, setCode] = useState(inviteCode);
   const [selectedGame, setSelectedGame] = useState('mafia');
+  const [selectedDuo, setSelectedDuo] = useState<DuoGameId | null>(null);
   const [isPublicRoom, setIsPublicRoom] = useState(false);
   const [rulesGameId, setRulesGameId] = useState<string | null>(null);
   const [statsModalOpen, setStatsModalOpen] = useState(false);
@@ -96,6 +99,9 @@ export function HomePage() {
       setMsg('Server timed out — refresh and try again once Server Online turns green.');
     }, 10_000);
 
+    if (selectedDuo) sessionStorage.setItem('afterhours_pref_duo', selectedDuo);
+    const launchInLounge = startInLounge || Boolean(selectedDuo);
+
     socket.emit(
       'room:create',
       {
@@ -103,7 +109,7 @@ export function HomePage() {
         gameId: selectedGame,
         playerToken: getPlayerToken(),
         isPublic: isPublicRoom,
-        startInLounge,
+        startInLounge: launchInLounge,
         ...getStoredFlex(),
       },
       (res) => {
@@ -235,6 +241,8 @@ export function HomePage() {
             setMsg(g.available ? '' : `${g.title} is coming soon!`);
           }}
           onOpenRules={() => setRulesGameId(selectedGame)}
+          selectedDuo={selectedDuo}
+          onSelectDuo={(id) => setSelectedDuo(id)}
         />
 
         <div style={{ display: 'grid', gap: 10, marginTop: 18 }}>
@@ -267,7 +275,12 @@ export function HomePage() {
               onClick={() => runWithAdminCheck({ kind: 'CREATE', startInLounge: false })}
               style={{ justifyContent: 'center', padding: '10px 12px', fontSize: '0.84rem' }}
             >
-              <Users size={15} /> {busy ? 'Creating...' : `Play ${selectedGameObj.title.split(':')[0]}`}
+              <Users size={15} />{' '}
+              {busy
+                ? 'Creating...'
+                : selectedDuo
+                  ? `Host ${getDuoMeta(selectedDuo).title}`
+                  : `Play ${selectedGameObj.title.split(':')[0]}`}
             </PillButton>
 
             <PillButton

@@ -4,6 +4,7 @@ export * from './contracts/mafia.types.js';
 export * from './contracts/voice.types.js';
 export * from './contracts/dev.types.js';
 export * from './contracts/lounge.types.js';
+export * from './contracts/duo.types.js';
 export * from './events/socketEvents.js';
 export * from './contracts/undercover.types.js';
 export * from './contracts/avalon.types.js';

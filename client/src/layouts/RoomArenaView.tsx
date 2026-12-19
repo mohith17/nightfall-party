@@ -244,6 +244,7 @@ export function RoomArenaView({
           <LobbyView
             room={activePayload.room}
             lounge={loungeState}
+            duo={activePayload.duo}
             myId={myId}
             mySpeaking={voice.isSpeaking}
             speakingIds={voice.speakingIds}

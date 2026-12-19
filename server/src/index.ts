@@ -328,6 +328,21 @@ io.on('connection', (socket) => {
   socket.on('lounge:clearTrack', () => void getRoom()?.clearJukeboxTrack());
   socket.on('lounge:drawIcebreaker', (mood) => void getRoom()?.drawIcebreaker(myPlayerId(), mood));
 
+  // Sprint 6A: Space-Scoped 2-Player Duels & Challenges
+  socket.on('duo:challenge', ({ targetId, gameId, privateBooth }) =>
+    void getRoom()?.challengeDuo(myPlayerId(), targetId, gameId, privateBooth)
+  );
+  socket.on('duo:respondChallenge', ({ challengeId, accept }) =>
+    void getRoom()?.respondDuoChallenge(myPlayerId(), challengeId, accept)
+  );
+  socket.on('duo:cancelChallenge', (challengeId) =>
+    void getRoom()?.cancelDuoChallenge(myPlayerId(), challengeId)
+  );
+  socket.on('duo:action', (action) => void getRoom()?.handleDuoAction(myPlayerId(), action));
+  socket.on('duo:rematch', () => void getRoom()?.rematchDuo(myPlayerId()));
+  socket.on('duo:challengeWinner', () => void getRoom()?.challengeDuoWinner(myPlayerId()));
+  socket.on('duo:leaveMatch', () => void getRoom()?.leaveDuoMatch(myPlayerId()));
+
   socket.on('chat:send', (payload) => {
     const text = typeof payload === 'string' ? payload : payload.text;
     const channel = typeof payload === 'string' ? undefined : payload.channel;

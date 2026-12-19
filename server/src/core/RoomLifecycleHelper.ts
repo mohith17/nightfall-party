@@ -3,6 +3,7 @@ import { Server } from 'socket.io';
 import {
   ChaosStateSnapshot,
   ClientToServerEvents,
+  DuoSpaceSnapshot,
   GamePhaseSnapshot,
   IGameEngine,
   LoungeStateSnapshot,
@@ -124,6 +125,7 @@ export function emitPersonalizedRoomSync(params: {
   partySnapshot: PartyStateSnapshot;
   chaosSnapshot: ChaosStateSnapshot;
   loungeSnapshot: LoungeStateSnapshot;
+  getDuoSnapshotFor?: (playerId: string) => DuoSpaceSnapshot;
 }): void {
   const {
     io,
@@ -154,6 +156,7 @@ export function emitPersonalizedRoomSync(params: {
       party: partySnapshot,
       chaos: chaosSnapshot,
       lounge: loungeSnapshot,
+      duo: params.getDuoSnapshotFor?.(player.id),
     });
     if (shouldSyncVoice) io.to(player.id).emit('voice:matrixUpdated');
   }

@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Bot, Clock, Crown, Gamepad2, Play, Shield, Sofa, UserCheck, Users, Zap } from 'lucide-react';
-import { ChaosMutatorId, LoungeStateSnapshot, RoomState } from '@nightfall/shared';
+import { Bot, Clock, Crown, Eye, Gamepad2, Play, Shield, Sofa, UserCheck, Users, Zap } from 'lucide-react';
+import { ChaosMutatorId, DuoSpaceSnapshot, LoungeStateSnapshot, Player, RoomState } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
 import { FEATURES } from '../../config/featureRegistry';
+import { getDuoMeta } from '../../config/duoCatalog';
 import { GlassCard } from '../../ui/primitives/GlassCard';
 import { PillButton } from '../../ui/primitives/PillButton';
 import { SafeBoundary } from '../../ui/primitives/SafeBoundary';
@@ -12,10 +13,14 @@ import { PlayerRosterGrid } from './PlayerRosterGrid';
 import { FloorSwitcherBar } from '../lounge/FloorSwitcherBar';
 import { SyncedJukeboxCard } from '../lounge/SyncedJukeboxCard';
 import { IcebreakerDeckCard } from '../lounge/IcebreakerDeckCard';
+import { DuoArenaCard } from '../duo/DuoArenaCard';
+import { DuoChallengeModal } from '../duo/DuoChallengeModal';
+import { IncomingChallengeBanner } from '../duo/IncomingChallengeBanner';
 
 interface LobbyViewProps {
   room: RoomState;
   lounge: LoungeStateSnapshot;
+  duo?: DuoSpaceSnapshot;
   myId: string;
   mySpeaking: boolean;
   speakingIds?: string[];
@@ -35,6 +40,7 @@ const CHAOS_LABELS: Record<ChaosMutatorId, string> = {
 export function LobbyView({
   room,
   lounge,
+  duo,
   myId,
   mySpeaking,
   speakingIds = [],
@@ -45,6 +51,7 @@ export function LobbyView({
   const [activeTab, setActiveTab] = useState<'LOUNGE' | 'GAME'>(() =>
     FEATURES.chillLounge && room.startedInLounge ? 'LOUNGE' : 'GAME'
   );
+  const [challengeTarget, setChallengeTarget] = useState<Player | null>(null);
 
   const me = room.players.find((p) => p.id === myId);
   const amIHost = Boolean(me?.isHost);
@@ -112,7 +119,34 @@ export function LobbyView({
         </SafeBoundary>
       )}
 
-      {/* Solid Frosted Glass Mode Tabs — Crisp over Every Background Scene */}
+      {/* Live Incoming / Outgoing 2-Player Duel Challenges */}
+      {duo && (
+        <IncomingChallengeBanner
+          incoming={duo.incomingChallenges}
+          outgoing={duo.outgoingChallenge}
+        />
+      )}
+
+      {/* Active Space-Scoped Duo Table (Plays live for the 2 duelists, Spectates spoiler-free for everyone else in this space!) */}
+      {duo?.activeMatch && <DuoArenaCard match={duo.activeMatch} myId={myId} />}
+
+      {/* Live Duels Happening in Other Booths — 1-Tap Hop & Spectate */}
+      {duo && duo.otherSpaceMatches.length > 0 && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          {duo.otherSpaceMatches.map((m) => (
+            <button
+              key={m.spaceId}
+              type="button"
+              onClick={() => socket.emit('lounge:joinSpace', m.spaceId)}
+              className="bloomm-pill"
+              style={{ padding: '5px 11px', fontSize: '0.72rem', borderColor: '#38bdf8', color: '#38bdf8' }}
+            >
+              <Eye size={12} /> Watch {m.playerNames[0]} vs {m.playerNames[1]} ({getDuoMeta(m.gameId).emoji} in {m.spaceName})
+            </button>
+          ))}
+        </div>
+      )}
+
       {FEATURES.chillLounge && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
           <button
@@ -129,7 +163,7 @@ export function LobbyView({
             data-active={activeTab === 'GAME'}
             onClick={() => setActiveTab('GAME')}
           >
-            <Gamepad2 size={15} /> Game ({room.gameId.toUpperCase()})
+            <Gamepad2 size={15} /> Squad ({room.gameId.toUpperCase()})
           </button>
         </div>
       )}
@@ -231,6 +265,7 @@ export function LobbyView({
         amIHost={amIHost}
         mySpeaking={mySpeaking}
         speakingIds={speakingIds}
+        onChallengePlayer={(player) => setChallengeTarget(player)}
       />
 
       <div style={{ display: 'flex', justifyContent: 'center' }}>
@@ -244,9 +279,12 @@ export function LobbyView({
             cursor: 'default',
           }}
         >
-          Min 4 players · Up to {room.maxPlayers} can join with code <strong style={{ color: 'var(--text-primary)' }}>{room.code}</strong>
+          Tap ⚔️ Duel on any friend for 2P games · 4+ players for Squad mode · Code{' '}
+          <strong style={{ color: 'var(--text-primary)' }}>{room.code}</strong>
         </span>
       </div>
+
+      <DuoChallengeModal target={challengeTarget} onClose={() => setChallengeTarget(null)} />
     </div>
   );
 }

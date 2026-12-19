@@ -67,6 +67,18 @@ export class RoomLoungeManager {
     return { ok: true, booth };
   }
 
+  // Spawns a dedicated Private Booth and moves both players in for 0ms isolated 1v1 voice
+  createPrivateDuoBooth(
+    p1: Player,
+    p2: Player,
+    label: string
+  ): { ok: boolean; error?: string; booth?: SubRoomBooth } {
+    const res = this.createBooth(p1, label);
+    if (!res.ok || !res.booth) return res;
+    this.playerSpaces.set(p2.id, res.booth.id);
+    return res;
+  }
+
   closeBooth(requester: Player, boothId: string): boolean {
     const idx = this.booths.findIndex((b) => b.id === boothId);
     if (idx === -1) return false;

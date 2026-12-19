@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { Crown, MicOff, Shield, UserX } from 'lucide-react';
+import { Crown, MicOff, Shield, Swords, UserX } from 'lucide-react';
 import { Player } from '@nightfall/shared';
 import { socket } from '../../socket/socketClient';
 import { getAuraMeta, getTitleMeta } from '../../config/flexCatalog';
@@ -28,6 +28,7 @@ interface PlayerRosterGridProps {
   amIHost: boolean;
   mySpeaking: boolean;
   speakingIds?: string[];
+  onChallengePlayer?: (player: Player) => void;
 }
 
 export function PlayerRosterGrid({
@@ -37,6 +38,7 @@ export function PlayerRosterGrid({
   amIHost,
   mySpeaking,
   speakingIds = [],
+  onChallengePlayer,
 }: PlayerRosterGridProps) {
   const speakingSet = new Set(speakingIds);
   const emptyPreviewCount = Math.min(3, Math.max(0, maxPlayers - players.length));
@@ -52,7 +54,7 @@ export function PlayerRosterGrid({
       animate="visible"
       style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(132px, 1fr))',
+        gridTemplateColumns: 'repeat(auto-fill, minmax(136px, 1fr))',
         gap: 10,
       }}
     >
@@ -62,7 +64,7 @@ export function PlayerRosterGrid({
             <div
               key={`empty-${idx}`}
               style={{
-                minHeight: 118,
+                minHeight: 126,
                 borderRadius: 20,
                 background: 'var(--bg-card)',
                 backdropFilter: 'blur(12px)',
@@ -95,7 +97,7 @@ export function PlayerRosterGrid({
             whileHover={{ y: -2 }}
             className="bloomm-card"
             style={{
-              minHeight: 118,
+              minHeight: 126,
               padding: '12px 8px',
               display: 'flex',
               flexDirection: 'column',
@@ -192,6 +194,24 @@ export function PlayerRosterGrid({
               )}
               {player.isMuted && <MicOff size={13} color="var(--text-muted)" />}
             </div>
+
+            {/* 1-Tap 2-Player Duel Challenge Button */}
+            {!isMe && player.isConnected && onChallengePlayer && (
+              <button
+                type="button"
+                onClick={() => onChallengePlayer(player)}
+                className="bloomm-pill"
+                style={{
+                  marginTop: 2,
+                  padding: '3px 10px',
+                  fontSize: '0.68rem',
+                  borderColor: 'var(--accent)',
+                  color: 'var(--accent)',
+                }}
+              >
+                <Swords size={11} /> Duel
+              </button>
+            )}
           </motion.div>
         );
       })}
